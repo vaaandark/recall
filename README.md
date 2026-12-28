@@ -28,9 +28,28 @@
 <br />
 
 <div align="center">
-  <img src="docs/assets/spotlight-preview.svg" alt="Recall Global-Hotkey Spotlight Popup Preview" width="96%" />
+  <img src="docs/assets/screenshot-search.png" alt="Recall Spotlight Popup — Instant Search & Jump Actions" width="96%" />
   <br />
-  <sub>Press <kbd>⌥</kbd> + <kbd>Space</kbd> anywhere to search active &amp; archived sessions, ask cloud AI with citations, and jump straight back into your IDE or CLI.</sub>
+  <sub>Press <kbd>⌥</kbd> + <kbd>Space</kbd> anywhere to search active &amp; archived sessions across Cursor, Codex, Antigravity, and OpenCode, preview matched turns, and jump straight back with <kbd>⌘</kbd> + <kbd>↵</kbd> or <kbd>⌘</kbd> + <kbd>K</kbd>.</sub>
+</div>
+
+<br />
+
+<div align="center">
+  <table>
+    <tr>
+      <td width="50%" align="center" valign="top">
+        <img src="docs/assets/screenshot-ai-ask.png" alt="Recall Cloud AI Agentic Search with Citations" width="100%" />
+        <br />
+        <sub><strong>Cloud AI Agentic Search (<kbd>Tab</kbd> / <code>?</code>)</strong> — multi-query FTS5 expansion, turn drill-down, secret scrubbing, and clickable session citations (0 MB local models).</sub>
+      </td>
+      <td width="50%" align="center" valign="top">
+        <img src="docs/assets/screenshot-cli.png" alt="Recall Terminal CLI Output" width="100%" />
+        <br />
+        <sub><strong>Terminal CLI (<code>recall</code>)</strong> — <code>stats</code>, inline DSL <code>search</code>, <code>ask</code>, <code>resume --list-actions</code>, <code>watch</code>, and <code>--json</code> piping.</sub>
+      </td>
+    </tr>
+  </table>
 </div>
 
 <br />

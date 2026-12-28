@@ -361,9 +361,25 @@ body,
 
 .ai-answer {
   font-size: 13.5px;
-  line-height: 1.65;
-  white-space: pre-wrap;
-  margin-bottom: 16px;
+  line-height: 1.62;
+  margin-bottom: 14px;
+}
+
+.md-line {
+  margin-bottom: 2px;
+}
+
+.md-blank {
+  height: 8px;
+}
+
+.inline-code {
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 12px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(129, 140, 248, 0.16);
+  color: #c7d2fe;
 }
 
 .ai-error {

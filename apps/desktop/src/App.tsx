@@ -116,6 +116,29 @@ function shortWorkspace(ws: string): string {
   return parts.slice(-2).join("/");
 }
 
+function renderFormattedText(text: string): React.ReactNode {
+  return text.split("\n").map((line, lineIdx) => {
+    const tokens = line.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
+    return (
+      <div key={lineIdx} className={line.trim() === "" ? "md-blank" : "md-line"}>
+        {tokens.map((tok, i) => {
+          if (tok.startsWith("**") && tok.endsWith("**")) {
+            return <strong key={i}>{tok.slice(2, -2)}</strong>;
+          }
+          if (tok.startsWith("`") && tok.endsWith("`")) {
+            return (
+              <code key={i} className="inline-code">
+                {tok.slice(1, -1)}
+              </code>
+            );
+          }
+          return <React.Fragment key={i}>{tok}</React.Fragment>;
+        })}
+      </div>
+    );
+  });
+}
+
 export default function App() {
   const [mode, setMode] = useState<"search" | "ai">("search");
   const [query, setQuery] = useState("");
@@ -202,11 +225,15 @@ export default function App() {
   }, [selectedHit?.session.uid, mode]);
 
   useEffect(() => {
+    let active = true;
     const unsubs: Array<() => void> = [];
     listen("recall:focused", () => {
       inputRef.current?.focus();
       inputRef.current?.select();
-    }).then((u) => unsubs.push(u));
+    }).then((u) => {
+      if (active) unsubs.push(u);
+      else u();
+    });
 
     listen<AskEvent>("recall:ai-event", (e) => {
       const ev = e.payload;
@@ -215,13 +242,30 @@ export default function App() {
       } else if (ev.kind === "tool_call") {
         setAiTrace((prev) => [...prev, `${ev.name}: ${ev.summary}`]);
       }
-    }).then((u) => unsubs.push(u));
+    }).then((u) => {
+      if (active) unsubs.push(u);
+      else u();
+    });
 
+    return () => {
+      active = false;
+      unsubs.forEach((u) => u());
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    let unsub: (() => void) | null = null;
     listen("recall:synced", () => {
       if (mode === "search") runSearch();
-    }).then((u) => unsubs.push(u));
-
-    return () => unsubs.forEach((u) => u());
+    }).then((u) => {
+      if (active) unsub = u;
+      else u();
+    });
+    return () => {
+      active = false;
+      if (unsub) unsub();
+    };
   }, [mode, runSearch]);
 
   const runAiAsk = async () => {
@@ -550,7 +594,7 @@ export default function App() {
           {aiError && <div className="ai-error">{aiError}</div>}
           {aiResp ? (
             <div className="ai-result">
-              <div className="ai-answer">{aiResp.answer}</div>
+              <div className="ai-answer">{renderFormattedText(aiResp.answer)}</div>
               {aiResp.citations.length > 0 && (
                 <div className="citations">
                   <div className="cit-header">
