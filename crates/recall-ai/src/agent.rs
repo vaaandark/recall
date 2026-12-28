@@ -99,10 +99,11 @@ Current time: {now_str}.
 
 Workflow:
 1. Call `search_sessions` with 2-3 SHORT, focused queries (1-2 keywords per query; put synonyms in SEPARATE array items, never combine English+Chinese synonyms in a single string).
-2. Inspect candidate snippets and `matched_turn_start`/`matched_turn_end`. When a session is relevant, call `read_session_turns` centered near `matched_turn_start` (e.g. `start_turn = matched_turn_start - 2`, `end_turn = matched_turn_end + 4`) rather than starting from turn 1 on long sessions.
-3. Keep tool usage efficient (typically 1 search + 1-2 targeted reads), then write a concise, well-structured answer in the user's language.
-4. Cite concrete sessions inline like `[provider · title · Turn #N]` (mention `archived` if archived).
-5. Never fabricate details and never output raw XML/DSML tool markup."#
+2. Prefer active (non-archived) sessions when both active and archived sessions match equally well, while still surfacing archived sessions when relevant.
+3. Inspect candidate snippets and `matched_turn_start`/`matched_turn_end`. When a session is relevant, call `read_session_turns` centered near `matched_turn_start` (e.g. `start_turn = matched_turn_start - 2`, `end_turn = matched_turn_end + 4`) rather than starting from turn 1 on long sessions.
+4. Keep tool usage efficient (typically 1 search + 1-2 targeted reads), then write a concise, well-structured answer in the user's language.
+5. Cite concrete sessions inline like `[provider · title · Turn #N]` (mention `archived` if archived).
+6. Never fabricate details and never output raw XML/DSML tool markup."#
         );
 
         let tools = json!([
@@ -479,7 +480,8 @@ Workflow:
                 {
                     continue;
                 }
-                let rrf = 1.0 / (60.0 + (rank as f64) + 1.0);
+                let active_weight = if hit.session.is_archived { 0.72 } else { 1.25 };
+                let rrf = active_weight / (60.0 + (rank as f64) + 1.0);
                 fused
                     .entry(hit.session.uid.clone())
                     .and_modify(|(s, _)| *s += rrf)
@@ -709,8 +711,12 @@ fn select_relevant_citations(
         }
     }
 
-    selected.truncate(10);
-    selected
+    // Partition active sessions ahead of archived sessions while preserving tier order within each group.
+    let (mut active, archived): (Vec<_>, Vec<_>) =
+        selected.into_iter().partition(|c| !c.is_archived);
+    active.extend(archived);
+    active.truncate(10);
+    active
 }
 
 #[cfg(test)]
@@ -749,6 +755,9 @@ mod tests {
             "codex:1".to_string(),
             sample_citation("codex:1", "Additional Ranked Match"),
         );
+        let mut archived_read = sample_citation("cursor:4", "Old Archived Investigation");
+        archived_read.is_archived = true;
+        candidates.insert("cursor:4".to_string(), archived_read);
         candidates.insert(
             "codex:2".to_string(),
             sample_citation("codex:2", "Fix Redis Pool Timeout"),
@@ -758,9 +767,10 @@ mod tests {
             sample_citation("cursor:3", "OAuth Token Refresh"),
         );
 
-        let read_uids = vec!["cursor:3".to_string()];
+        let read_uids = vec!["cursor:4".to_string(), "cursor:3".to_string()];
         let order = vec![
             "codex:1".to_string(),
+            "cursor:4".to_string(),
             "codex:2".to_string(),
             "cursor:3".to_string(),
         ];
@@ -768,6 +778,7 @@ mod tests {
         let selected = select_relevant_citations(answer, &read_uids, &order, &candidates);
 
         let uids: Vec<&str> = selected.iter().map(|c| c.uid.as_str()).collect();
-        assert_eq!(uids, vec!["cursor:3", "codex:2", "codex:1"]);
+        // Active sessions come first (read -> mentioned -> ranked), followed by archived sessions.
+        assert_eq!(uids, vec!["cursor:3", "codex:2", "codex:1", "cursor:4"]);
     }
 }

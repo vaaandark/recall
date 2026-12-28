@@ -214,3 +214,89 @@ fn test_sync_incremental_and_filtered_search() {
 
     let _ = std::fs::remove_dir_all(db_path.parent().unwrap());
 }
+
+#[test]
+fn test_active_sessions_outrank_archived_sessions() {
+    let db_path = temp_db_path("active-priority");
+    let mut db = IndexDb::open(&db_path).unwrap();
+
+    let make_sess = |id: &str, archived: bool, updated_ms: i64| SessionMeta {
+        uid: format!("mock:{}", id),
+        provider_id: "mock".into(),
+        native_id: id.into(),
+        client_surface: ClientSurface::Ide,
+        parent_uid: None,
+        is_subagent: false,
+        title: "Sidecar Canary Rollout Plan".into(),
+        preview: "Sidecar rollout notes".into(),
+        workspace_path: "/Users/dev/demo".into(),
+        git_branch: "main".into(),
+        model: "gpt-5".into(),
+        agent_name: String::new(),
+        is_archived: archived,
+        archived_at_ms: if archived { Some(updated_ms) } else { None },
+        is_pinned: false,
+        tags: Vec::new(),
+        created_at_ms: updated_ms,
+        updated_at_ms: updated_ms,
+        message_count: 1,
+        locator: SessionLocator {
+            kind: "mock".into(),
+            primary_path: String::new(),
+            secondary_path: None,
+            key: Some(id.into()),
+            extra: BTreeMap::new(),
+        },
+        watermark: "v1".into(),
+        capabilities: vec![Capability::ArchivedSessions],
+    };
+
+    // Archived session is slightly newer than active session, with identical content.
+    let archived_sess = make_sess("archived-1", true, 1_700_000_500_000);
+    let active_sess = make_sess("active-1", false, 1_700_000_400_000);
+
+    let mut turns = BTreeMap::new();
+    for key in ["archived-1", "active-1"] {
+        turns.insert(
+            key.into(),
+            vec![Turn {
+                turn_index: 1,
+                role: TurnRole::Assistant,
+                timestamp_ms: 1_700_000_400_000,
+                text: "Sidecar canary rollout checklist and dual-track config.".into(),
+                tool_calls: Vec::new(),
+                files: Vec::new(),
+            }],
+        );
+    }
+
+    let provider: Arc<dyn SessionProvider> = Arc::new(MockProvider {
+        sessions: vec![archived_sess, active_sess],
+        turns,
+    });
+    SyncEngine::sync_providers(&mut db, std::slice::from_ref(&provider), false).unwrap();
+
+    // Recent list puts active sessions ahead of archived sessions.
+    let recent = db
+        .search(&SearchRequest {
+            query: String::new(),
+            limit: 10,
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(recent[0].session.uid, "mock:active-1");
+    assert_eq!(recent[1].session.uid, "mock:archived-1");
+
+    // Lexical search boosts active sessions over equally-matching archived sessions.
+    let hits = db
+        .search(&SearchRequest {
+            query: "sidecar canary".into(),
+            limit: 10,
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(hits[0].session.uid, "mock:active-1");
+    assert!(!hits[0].session.is_archived);
+
+    let _ = std::fs::remove_dir_all(db_path.parent().unwrap());
+}

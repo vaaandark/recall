@@ -203,10 +203,18 @@ body,
 }
 
 .sp-scope-tabs,
-.sp-scope-toggles {
+.sp-scope-toggles,
+.sp-archive-group {
   display: flex;
   align-items: center;
   gap: 2px;
+}
+
+.sp-scope-sep {
+  width: 1px;
+  height: 12px;
+  background: var(--border-strong);
+  margin: 0 4px;
 }
 
 .sp-tab,
@@ -259,6 +267,41 @@ body,
 
 .sp-section-gap {
   margin-top: 10px;
+}
+
+.sp-section-archived {
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+}
+
+.sp-row.archived:not(.selected) {
+  opacity: 0.74;
+}
+
+.sp-row.archived:not(.selected):hover {
+  opacity: 0.94;
+}
+
+.sp-row-title-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.sp-row-archived-badge {
+  font-size: 9.5px;
+  font-weight: 600;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--archived-bg);
+  color: var(--archived-fg);
+  flex-shrink: 0;
+}
+
+.sp-row.selected .sp-row-archived-badge {
+  background: rgba(255, 255, 255, 0.22);
+  color: var(--accent-on);
 }
 
 .sp-sidebar-hint {

@@ -562,6 +562,8 @@ impl IndexDb {
             b.score
                 .partial_cmp(&a.score)
                 .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| a.session.is_archived.cmp(&b.session.is_archived))
+                .then_with(|| b.session.updated_at_ms.cmp(&a.session.updated_at_ms))
         });
         hits.truncate(limit);
         Ok(hits)
@@ -599,7 +601,7 @@ impl IndexDb {
             workspace_contains,
             after_ms,
         );
-        sql.push_str(" ORDER BY s.updated_at_ms DESC LIMIT ?");
+        sql.push_str(" ORDER BY s.is_archived ASC, s.updated_at_ms DESC LIMIT ?");
         args.push(SqlValue::Integer(limit as i64));
 
         let mut stmt = self.conn.prepare(&sql)?;
@@ -661,7 +663,7 @@ impl IndexDb {
             after_ms,
         );
         sql.push_str(" ORDER BY rank ASC LIMIT ?");
-        args.push(SqlValue::Integer((limit * 5) as i64));
+        args.push(SqlValue::Integer((limit * 8) as i64));
 
         let mut stmt = self.conn.prepare(&sql)?;
         let now_ms = Utc::now().timestamp_millis();
@@ -681,8 +683,9 @@ impl IndexDb {
             let lexical_score = (-rank).max(0.01);
             let age_days = ((now_ms - sess.updated_at_ms).max(0) as f64) / 86_400_000.0;
             let recency_boost = 1.0 + 0.25 / (1.0 + age_days / 14.0);
+            let archive_factor = if sess.is_archived { 0.65 } else { 1.25 };
             let subagent_penalty = if sess.is_subagent { 0.85 } else { 1.0 };
-            let final_score = lexical_score * recency_boost * subagent_penalty;
+            let final_score = lexical_score * recency_boost * archive_factor * subagent_penalty;
 
             let replace = best_by_session
                 .get(&sess.uid)
@@ -708,6 +711,8 @@ impl IndexDb {
             b.score
                 .partial_cmp(&a.score)
                 .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| a.session.is_archived.cmp(&b.session.is_archived))
+                .then_with(|| b.session.updated_at_ms.cmp(&a.session.updated_at_ms))
         });
         hits.truncate(limit);
         Ok(hits)
@@ -753,7 +758,7 @@ impl IndexDb {
             workspace_contains,
             after_ms,
         );
-        sql.push_str(" ORDER BY s.updated_at_ms DESC LIMIT ?");
+        sql.push_str(" ORDER BY s.is_archived ASC, s.updated_at_ms DESC LIMIT ?");
         args.push(SqlValue::Integer((limit * 3) as i64));
 
         let mut stmt = self.conn.prepare(&sql)?;
@@ -769,12 +774,13 @@ impl IndexDb {
         for (idx, row) in rows.enumerate() {
             let (sess, turn_start, turn_end, excerpt) = row?;
             let uid = sess.uid.clone();
+            let archive_factor = if sess.is_archived { 0.65 } else { 1.25 };
             seen.entry(uid).or_insert_with(|| SearchHit {
                 session: sess,
                 matched_turn_start: turn_start,
                 matched_turn_end: turn_end,
                 snippet: truncate_chars(&excerpt, 320),
-                score: 1.0 / (1.0 + idx as f64 * 0.1),
+                score: archive_factor / (1.0 + idx as f64 * 0.1),
             });
         }
         Ok(seen.into_values().collect())

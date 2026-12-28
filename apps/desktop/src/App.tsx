@@ -76,6 +76,7 @@ interface AskEvent {
 }
 
 type ThemeMode = "system" | "light" | "dark";
+type ArchiveFilter = "all" | "active" | "archived";
 
 interface SettingsPayload {
   api_base: string;
@@ -230,7 +231,7 @@ export default function App() {
   const [mode, setMode] = useState<"search" | "ai">("search");
   const [query, setQuery] = useState("");
   const [provider, setProvider] = useState("all");
-  const [onlyArchived, setOnlyArchived] = useState(false);
+  const [archiveFilter, setArchiveFilter] = useState<ArchiveFilter>("all");
   const [hideSubagents, setHideSubagents] = useState(true);
 
   const [themePref, setThemePref] = useState<ThemeMode>("system");
@@ -320,6 +321,13 @@ export default function App() {
     }
   };
 
+  const archivedParam =
+    archiveFilter === "archived"
+      ? true
+      : archiveFilter === "active"
+        ? false
+        : null;
+
   const runSearch = useCallback(
     async (preserveSelection = false) => {
       const cleanQuery = query.startsWith("?") ? query.slice(1).trim() : query;
@@ -329,16 +337,20 @@ export default function App() {
             query: cleanQuery,
             providers: provider === "all" ? [] : [provider],
             surfaces: [],
-            archived: onlyArchived ? true : null,
+            archived: archivedParam,
             exclude_subagents: hideSubagents,
             workspace_contains: null,
             after_ms: null,
             limit: 30,
           },
         });
-        setHits(res);
+        const ordered = [
+          ...res.filter((h) => !h.session.is_archived),
+          ...res.filter((h) => h.session.is_archived),
+        ];
+        setHits(ordered);
         if (preserveSelection && selectedUidRef.current) {
-          const keptIdx = res.findIndex(
+          const keptIdx = ordered.findIndex(
             (h) => h.session.uid === selectedUidRef.current
           );
           setSelectedIdx(keptIdx >= 0 ? keptIdx : 0);
@@ -349,7 +361,7 @@ export default function App() {
         notify(`Search error: ${String(err)}`);
       }
     },
-    [query, provider, onlyArchived, hideSubagents]
+    [query, provider, archivedParam, hideSubagents]
   );
 
   useEffect(() => {
@@ -362,7 +374,11 @@ export default function App() {
   const selectedHit = hits[selectedIdx];
   selectedUidRef.current = selectedHit?.session.uid ?? null;
 
-  const aiCitations = aiResp?.citations ?? [];
+  const rawAiCitations = aiResp?.citations ?? [];
+  const aiCitations = [
+    ...rawAiCitations.filter((c) => !c.is_archived),
+    ...rawAiCitations.filter((c) => c.is_archived),
+  ];
   const selectedAiCitation =
     mode === "ai" && aiSelectedIdx > 0 ? aiCitations[aiSelectedIdx - 1] ?? null : null;
 
@@ -471,7 +487,7 @@ export default function App() {
         opts: {
           question: q,
           providers: provider === "all" ? [] : [provider],
-          archived: onlyArchived ? true : null,
+          archived: archivedParam,
           workspace_contains: null,
           model_override: null,
         },
@@ -775,12 +791,18 @@ export default function App() {
           ))}
         </div>
         <div className="sp-scope-toggles">
-          <button
-            className={`sp-toggle ${onlyArchived ? "active" : ""}`}
-            onClick={() => setOnlyArchived((v) => !v)}
-          >
-            Archived only
-          </button>
+          <div className="sp-archive-group" role="group" aria-label="Archive filter">
+            {(["all", "active", "archived"] as ArchiveFilter[]).map((f) => (
+              <button
+                key={f}
+                className={`sp-toggle ${archiveFilter === f ? "active" : ""}`}
+                onClick={() => setArchiveFilter(f)}
+              >
+                {f === "all" ? "All" : f === "active" ? "Active" : "Archived"}
+              </button>
+            ))}
+          </div>
+          <span className="sp-scope-sep" />
           <button
             className={`sp-toggle ${!hideSubagents ? "active" : ""}`}
             onClick={() => setHideSubagents((v) => !v)}
@@ -795,39 +817,66 @@ export default function App() {
         <div className="sp-body">
           {/* Left Spotlight Results List */}
           <div className="sp-sidebar">
-            <div className="sp-section-label">
-              {query.trim() ? `Top Hits (${hits.length})` : `Recent Sessions (${hits.length})`}
-            </div>
             {hits.length === 0 ? (
               <div className="sp-empty">No matching sessions</div>
-            ) : (
-              hits.map((h, idx) => {
-                const isSelected = idx === selectedIdx;
-                return (
-                  <div
-                    key={h.session.uid}
-                    className={`sp-row ${isSelected ? "selected" : ""}`}
-                    onClick={() => setSelectedIdx(idx)}
-                    onDoubleClick={() => runSessionAction(h.session.uid)}
-                  >
-                    <span className={`sp-dot dot-${h.session.provider_id}`} />
-                    <div className="sp-row-main">
-                      <div className="sp-row-title">{h.session.title}</div>
-                      <div className="sp-row-sub">
-                        {providerLabel(h.session.provider_id)}
-                        {" · "}
-                        {h.session.client_surface.toUpperCase()}
-                        {h.session.is_archived ? " · Archived" : ""}
-                        {h.session.workspace_path
-                          ? ` · ${shortWorkspace(h.session.workspace_path)}`
-                          : ""}
+            ) : (() => {
+                const activeHits = hits.filter((h) => !h.session.is_archived);
+                const archivedHits = hits.filter((h) => h.session.is_archived);
+                const renderHitRow = (h: SearchHit, idx: number) => {
+                  const isSelected = idx === selectedIdx;
+                  return (
+                    <div
+                      key={h.session.uid}
+                      className={`sp-row ${h.session.is_archived ? "archived" : ""} ${isSelected ? "selected" : ""}`}
+                      onClick={() => setSelectedIdx(idx)}
+                      onDoubleClick={() => runSessionAction(h.session.uid)}
+                    >
+                      <span className={`sp-dot dot-${h.session.provider_id}`} />
+                      <div className="sp-row-main">
+                        <div className="sp-row-title-line">
+                          <span className="sp-row-title">{h.session.title}</span>
+                          {h.session.is_archived && (
+                            <span className="sp-row-archived-badge">Archived</span>
+                          )}
+                        </div>
+                        <div className="sp-row-sub">
+                          {providerLabel(h.session.provider_id)}
+                          {" · "}
+                          {h.session.client_surface.toUpperCase()}
+                          {h.session.workspace_path
+                            ? ` · ${shortWorkspace(h.session.workspace_path)}`
+                            : ""}
+                        </div>
                       </div>
+                      <span className="sp-row-time">{formatRelative(h.session.updated_at_ms)}</span>
                     </div>
-                    <span className="sp-row-time">{formatRelative(h.session.updated_at_ms)}</span>
-                  </div>
+                  );
+                };
+                return (
+                  <>
+                    {activeHits.length > 0 && (
+                      <>
+                        <div className="sp-section-label">
+                          Active ({activeHits.length})
+                        </div>
+                        {activeHits.map((h, i) => renderHitRow(h, i))}
+                      </>
+                    )}
+                    {archivedHits.length > 0 && (
+                      <>
+                        <div
+                          className={`sp-section-label ${activeHits.length > 0 ? "sp-section-gap sp-section-archived" : "sp-section-archived"}`}
+                        >
+                          Archived ({archivedHits.length})
+                        </div>
+                        {archivedHits.map((h, i) =>
+                          renderHitRow(h, activeHits.length + i)
+                        )}
+                      </>
+                    )}
+                  </>
                 );
-              })
-            )}
+              })()}
           </div>
 
           {/* Right Spotlight Inspector / Preview */}
@@ -861,41 +910,72 @@ export default function App() {
               </div>
             </div>
 
-            <div className="sp-section-label sp-section-gap">
-              Matched Sessions ({aiCitations.length})
-            </div>
             {aiLoading && aiCitations.length === 0 ? (
-              <div className="sp-sidebar-hint">Finding matching sessions…</div>
+              <>
+                <div className="sp-section-label sp-section-gap">Matched Sessions</div>
+                <div className="sp-sidebar-hint">Finding matching sessions…</div>
+              </>
             ) : aiCitations.length === 0 ? (
-              <div className="sp-sidebar-hint">No matching sessions</div>
-            ) : (
-              aiCitations.map((c, idx) => {
-                const rowIdx = idx + 1;
-                const isSelected = aiSelectedIdx === rowIdx;
-                return (
-                  <div
-                    key={c.uid}
-                    className={`sp-row ${isSelected ? "selected" : ""}`}
-                    onClick={() => setAiSelectedIdx(rowIdx)}
-                    onDoubleClick={() => runSessionAction(c.uid)}
-                    title="Click to preview · Double-click or ⌘↵ to open"
-                  >
-                    <span className={`sp-dot dot-${c.provider_id}`} />
-                    <div className="sp-row-main">
-                      <div className="sp-row-title">{c.title}</div>
-                      <div className="sp-row-sub">
-                        {providerLabel(c.provider_id)}
-                        {" · "}
-                        {c.client_surface.toUpperCase()}
-                        {c.is_archived ? " · Archived" : ""}
-                        {c.workspace_path ? ` · ${shortWorkspace(c.workspace_path)}` : ""}
+              <>
+                <div className="sp-section-label sp-section-gap">Matched Sessions (0)</div>
+                <div className="sp-sidebar-hint">No matching sessions</div>
+              </>
+            ) : (() => {
+                const activeCits = aiCitations.filter((c) => !c.is_archived);
+                const archivedCits = aiCitations.filter((c) => c.is_archived);
+                const renderCitRow = (c: Citation, flatIdx: number) => {
+                  const rowIdx = flatIdx + 1;
+                  const isSelected = aiSelectedIdx === rowIdx;
+                  return (
+                    <div
+                      key={c.uid}
+                      className={`sp-row ${c.is_archived ? "archived" : ""} ${isSelected ? "selected" : ""}`}
+                      onClick={() => setAiSelectedIdx(rowIdx)}
+                      onDoubleClick={() => runSessionAction(c.uid)}
+                      title="Click to preview · Double-click or ⌘↵ to open"
+                    >
+                      <span className={`sp-dot dot-${c.provider_id}`} />
+                      <div className="sp-row-main">
+                        <div className="sp-row-title-line">
+                          <span className="sp-row-title">{c.title}</span>
+                          {c.is_archived && (
+                            <span className="sp-row-archived-badge">Archived</span>
+                          )}
+                        </div>
+                        <div className="sp-row-sub">
+                          {providerLabel(c.provider_id)}
+                          {" · "}
+                          {c.client_surface.toUpperCase()}
+                          {c.workspace_path ? ` · ${shortWorkspace(c.workspace_path)}` : ""}
+                        </div>
                       </div>
+                      <span className="sp-row-time">#{c.turn_start}</span>
                     </div>
-                    <span className="sp-row-time">#{c.turn_start}</span>
-                  </div>
+                  );
+                };
+                return (
+                  <>
+                    {activeCits.length > 0 && (
+                      <>
+                        <div className="sp-section-label sp-section-gap">
+                          Active ({activeCits.length})
+                        </div>
+                        {activeCits.map((c, i) => renderCitRow(c, i))}
+                      </>
+                    )}
+                    {archivedCits.length > 0 && (
+                      <>
+                        <div className="sp-section-label sp-section-gap sp-section-archived">
+                          Archived ({archivedCits.length})
+                        </div>
+                        {archivedCits.map((c, i) =>
+                          renderCitRow(c, activeCits.length + i)
+                        )}
+                      </>
+                    )}
+                  </>
                 );
-              })
-            )}
+              })()}
           </div>
 
           {/* Right Spotlight Inspector: AI Answer OR Selected Candidate Session */}
