@@ -110,7 +110,7 @@ pub struct GuiConfig {
 }
 
 fn default_hotkey() -> String {
-    "Alt+Space".to_string()
+    "CommandOrControl+Shift+K".to_string()
 }
 
 fn default_terminal() -> String {

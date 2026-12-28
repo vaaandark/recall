@@ -248,9 +248,9 @@ pub fn run() {
                 .build(),
         )
         .setup(move |app| {
-            // Register global shortcut (default Alt+Space, fallback CommandOrControl+Shift+K)
+            // Register global shortcut (default CommandOrControl+Shift+K, fallback Alt+Shift+Space)
             if app.global_shortcut().register(hotkey.as_str()).is_err() {
-                let _ = app.global_shortcut().register("CommandOrControl+Shift+K");
+                let _ = app.global_shortcut().register("Alt+Shift+Space");
             }
 
             // Show floating popup over all macOS workspaces and fullscreen apps
@@ -267,9 +267,17 @@ pub fn run() {
             let menu = Menu::with_items(app, &[&toggle_item, &sync_item, &quit_item])?;
 
             let bg_state = state.clone();
-            let _tray = TrayIconBuilder::new()
-                .title("Recall")
-                .menu(&menu)
+            let mut tray_builder = TrayIconBuilder::new()
+                .tooltip("Recall — AI Session Search")
+                .menu(&menu);
+            if let Ok(tray_img) =
+                tauri::image::Image::from_bytes(include_bytes!("../icons/tray-icon.png"))
+            {
+                tray_builder = tray_builder.icon(tray_img).icon_as_template(true);
+            } else {
+                tray_builder = tray_builder.title("Recall");
+            }
+            let _tray = tray_builder
                 .on_menu_event(move |app, event| match event.id.as_ref() {
                     "toggle" => toggle_popup(app),
                     "sync" => {

@@ -32,10 +32,11 @@ redact_before_send = true      # Scrub API keys, tokens, private keys, DB URLs b
 # X-Gateway-Route = "coding-tools"
 
 [gui]
-hotkey = "Alt+Space"           # Global popup shortcut (fallback: CommandOrControl+Shift+K)
+hotkey = "CommandOrControl+Shift+K"  # Global popup shortcut (fallback: Alt+Shift+Space)
 include_archived_by_default = true
 hide_subagents_by_default = false
 preferred_terminal = "auto"    # auto | iterm | ghostty | wezterm | kitty | terminal
+theme = "system"               # system | light | dark
 
 # Optional custom storage root overrides per provider
 [provider_roots]

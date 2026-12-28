@@ -243,7 +243,7 @@ export default function App() {
   const [apiBaseInput, setApiBaseInput] = useState("");
   const [modelInput, setModelInput] = useState("");
   const [apiKeyInput, setApiKeyInput] = useState("");
-  const [hotkeyInput, setHotkeyInput] = useState("Alt+Space");
+  const [hotkeyInput, setHotkeyInput] = useState("CommandOrControl+Shift+K");
   const [terminalInput, setTerminalInput] = useState("auto");
   const [themeInput, setThemeInput] = useState<ThemeMode>("system");
   const [syncing, setSyncing] = useState(false);

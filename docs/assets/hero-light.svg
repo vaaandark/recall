@@ -21,10 +21,12 @@
   </g>
 
   <g transform="translate(362, 42)">
-    <rect width="58" height="58" rx="15" fill="url(#iconGradL)"/>
-    <circle cx="26" cy="26" r="11" fill="none" stroke="#ffffff" stroke-width="3.6"/>
-    <line x1="34.5" y1="34.5" x2="44" y2="44" stroke="#ffffff" stroke-width="3.6" stroke-linecap="round"/>
-    <circle cx="26" cy="26" r="3" fill="#e0e7ff"/>
+    <rect width="58" height="58" rx="14" fill="#1c1c1e"/>
+    <g fill="none" stroke="#f5f5f7" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M 15.6 30.2 A 12.2 12.2 0 1 0 19.2 19.6"/>
+      <polyline points="19.2 12.8 19.2 19.6 26.0 19.6"/>
+      <line x1="36.2" y1="36.2" x2="44.2" y2="44.2"/>
+    </g>
   </g>
 
   <text x="438" y="88" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Inter, sans-serif" font-size="50" font-weight="800" letter-spacing="-1.2" fill="#0f172a">Recall</text>

@@ -34,7 +34,7 @@
     <img src="docs/assets/screenshot-search-dark.png" alt="Recall macOS Spotlight Popup — Instant Search (Light & Dark)" width="96%" />
   </picture>
   <br />
-  <sub>Press <kbd>⌥</kbd> + <kbd>Space</kbd> anywhere to search active &amp; archived sessions across Cursor, Codex, Antigravity, and OpenCode — with native Light &amp; Dark themes and <kbd>⌘</kbd> + <kbd>↵</kbd> instant jump.</sub>
+  <sub>Press <kbd>⌘</kbd> + <kbd>⇧</kbd> + <kbd>K</kbd> anywhere to search active &amp; archived sessions across Cursor, Codex, Antigravity, and OpenCode — with native Light &amp; Dark themes and <kbd>⌘</kbd> + <kbd>↵</kbd> instant jump.</sub>
 </div>
 
 <br />
@@ -171,7 +171,7 @@ npm run tauri build    # bundle standalone Recall.app / .dmg
   </thead>
   <tbody>
     <tr>
-      <td><kbd>⌥</kbd> + <kbd>Space</kbd> <em>(fallback: <kbd>⌘</kbd> + <kbd>⇧</kbd> + <kbd>K</kbd>)</em></td>
+      <td><kbd>⌘</kbd> + <kbd>⇧</kbd> + <kbd>K</kbd> <em>(fallback: <kbd>⌥</kbd> + <kbd>⇧</kbd> + <kbd>Space</kbd>)</em></td>
       <td>Toggle floating Spotlight popup from anywhere</td>
     </tr>
     <tr>
