@@ -6,6 +6,7 @@ use recall_core::{
 use recall_protocol::{SessionAction, Turn};
 use recall_providers::ProviderRegistry;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -30,6 +31,7 @@ struct SettingsPayload {
     preferred_terminal: String,
     theme: String,
     redact_before_send: bool,
+    default_open_mode: BTreeMap<String, String>,
     stats: IndexStats,
 }
 
@@ -42,6 +44,8 @@ struct SaveSettingsInput {
     preferred_terminal: String,
     theme: String,
     redact_before_send: bool,
+    #[serde(default)]
+    default_open_mode: BTreeMap<String, String>,
 }
 
 fn toggle_popup(app: &AppHandle) {
@@ -117,7 +121,7 @@ fn get_session_actions(
     let provider = registry
         .by_id(&sess.provider_id)
         .ok_or_else(|| format!("Provider {} not registered", sess.provider_id))?;
-    Ok(provider.list_actions(&sess.to_meta()))
+    Ok(cfg.order_actions_for_provider(&sess.provider_id, provider.list_actions(&sess.to_meta())))
 }
 
 #[tauri::command]
@@ -136,7 +140,8 @@ fn execute_session_action(
     let provider = registry
         .by_id(&sess.provider_id)
         .ok_or_else(|| format!("Provider {} not registered", sess.provider_id))?;
-    let actions = provider.list_actions(&sess.to_meta());
+    let actions =
+        cfg.order_actions_for_provider(&sess.provider_id, provider.list_actions(&sess.to_meta()));
     let chosen = match action_id {
         Some(id) => actions
             .into_iter()
@@ -198,6 +203,7 @@ fn get_settings(state: State<'_, Arc<AppState>>) -> Result<SettingsPayload, Stri
         preferred_terminal: cfg.gui.preferred_terminal.clone(),
         theme: cfg.gui.theme.clone(),
         redact_before_send: cfg.llm.redact_before_send,
+        default_open_mode: cfg.default_open_mode.clone(),
         stats,
     })
 }
@@ -216,6 +222,11 @@ fn save_settings(state: State<'_, Arc<AppState>>, input: SaveSettingsInput) -> R
     cfg.gui.hotkey = input.hotkey;
     cfg.gui.preferred_terminal = input.preferred_terminal;
     cfg.gui.theme = input.theme;
+    cfg.default_open_mode = input
+        .default_open_mode
+        .into_iter()
+        .filter(|(_, v)| matches!(v.as_str(), "gui" | "cli"))
+        .collect();
     cfg.save().map_err(|e| e.to_string())
 }
 

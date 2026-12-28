@@ -521,7 +521,10 @@ async fn main() -> Result<()> {
             let provider = registry
                 .by_id(&sess.provider_id)
                 .ok_or_else(|| anyhow!("Provider '{}' not registered", sess.provider_id))?;
-            let actions = provider.list_actions(&sess.to_meta());
+            let actions = config.order_actions_for_provider(
+                &sess.provider_id,
+                provider.list_actions(&sess.to_meta()),
+            );
             if actions.is_empty() {
                 return Err(anyhow!(
                     "Provider '{}' has no jump/resume actions for this session",

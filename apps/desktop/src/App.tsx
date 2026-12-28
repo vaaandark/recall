@@ -78,6 +78,7 @@ interface AskEvent {
 
 type ThemeMode = "system" | "light" | "dark";
 type ArchiveFilter = "all" | "active" | "archived";
+type OpenMode = "auto" | "gui" | "cli";
 
 interface SettingsPayload {
   api_base: string;
@@ -87,6 +88,7 @@ interface SettingsPayload {
   preferred_terminal: string;
   theme: ThemeMode;
   redact_before_send: boolean;
+  default_open_mode: Record<string, string>;
   stats: {
     total_sessions: number;
     active_sessions: number;
@@ -102,6 +104,15 @@ const PROVIDERS = [
   { id: "antigravity", label: "Antigravity" },
   { id: "opencode", label: "OpenCode" },
 ];
+
+const OPEN_MODE_PROVIDERS = [
+  { id: "cursor", label: "Cursor" },
+  { id: "codex", label: "Codex" },
+  { id: "antigravity", label: "Antigravity" },
+  { id: "opencode", label: "OpenCode" },
+];
+
+const OPEN_MODES: OpenMode[] = ["auto", "gui", "cli"];
 
 const TERMINALS = ["auto", "iterm", "ghostty", "wezterm", "kitty", "terminal"];
 const THEMES: ThemeMode[] = ["system", "light", "dark"];
@@ -381,6 +392,7 @@ export default function App() {
   const [hotkeyInput, setHotkeyInput] = useState("CommandOrControl+Shift+K");
   const [terminalInput, setTerminalInput] = useState("auto");
   const [themeInput, setThemeInput] = useState<ThemeMode>("system");
+  const [openModesInput, setOpenModesInput] = useState<Record<string, OpenMode>>({});
   const [syncing, setSyncing] = useState(false);
 
   const inputRef = useRef<HTMLInputElement>(null);
@@ -430,6 +442,7 @@ export default function App() {
           preferred_terminal: s.preferred_terminal || "auto",
           theme: next,
           redact_before_send: s.redact_before_send,
+          default_open_mode: s.default_open_mode || {},
         },
       });
     } catch {
@@ -643,6 +656,12 @@ export default function App() {
       setHotkeyInput(s.hotkey);
       setTerminalInput(s.preferred_terminal || "auto");
       setThemeInput(s.theme || "system");
+      const modes: Record<string, OpenMode> = {};
+      for (const p of OPEN_MODE_PROVIDERS) {
+        const raw = (s.default_open_mode?.[p.id] || "auto").toLowerCase();
+        modes[p.id] = raw === "gui" || raw === "cli" ? raw : "auto";
+      }
+      setOpenModesInput(modes);
       setApiKeyInput("");
       setShowSettings(true);
     } catch (err) {
@@ -652,6 +671,12 @@ export default function App() {
 
   const handleSaveSettings = async () => {
     try {
+      const payloadModes: Record<string, string> = {};
+      for (const [k, v] of Object.entries(openModesInput)) {
+        if (v === "gui" || v === "cli") {
+          payloadModes[k] = v;
+        }
+      }
       await invoke("save_settings", {
         input: {
           api_base: apiBaseInput,
@@ -661,9 +686,30 @@ export default function App() {
           preferred_terminal: terminalInput,
           theme: themeInput,
           redact_before_send: true,
+          default_open_mode: payloadModes,
         },
       });
       setThemePref(themeInput);
+      setSettings((prev) =>
+        prev
+          ? {
+              ...prev,
+              api_base: apiBaseInput,
+              model: modelInput,
+              hotkey: hotkeyInput,
+              preferred_terminal: terminalInput,
+              theme: themeInput,
+              default_open_mode: payloadModes,
+            }
+          : prev
+      );
+      if (activeSession) {
+        invoke<SessionAction[]>("get_session_actions", {
+          uid: activeSession.uid,
+        })
+          .then(setActions)
+          .catch(() => {});
+      }
       setShowSettings(false);
       notify("Settings saved");
     } catch (err) {
@@ -1245,6 +1291,36 @@ export default function App() {
                 onChange={(e) => setApiKeyInput(e.target.value)}
                 placeholder="sk-..."
               />
+            </div>
+
+            <div className="sp-field">
+              <label>Default Open Mode per Agent</label>
+              <div className="sp-open-modes">
+                {OPEN_MODE_PROVIDERS.map((p) => {
+                  const current = openModesInput[p.id] || "auto";
+                  return (
+                    <div key={p.id} className="sp-open-mode-row">
+                      <span className="sp-open-mode-name">
+                        <span className={`sp-dot dot-${p.id}`} />
+                        {p.label}
+                      </span>
+                      <div className="sp-segmented sp-segmented-sm">
+                        {OPEN_MODES.map((m) => (
+                          <button
+                            key={m}
+                            className={`sp-seg-btn ${current === m ? "active" : ""}`}
+                            onClick={() =>
+                              setOpenModesInput((prev) => ({ ...prev, [p.id]: m }))
+                            }
+                          >
+                            {m === "auto" ? "Auto" : m.toUpperCase()}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
 
             <div className="sp-field">

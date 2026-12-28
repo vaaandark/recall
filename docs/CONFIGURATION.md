@@ -38,6 +38,13 @@ hide_subagents_by_default = false
 preferred_terminal = "auto"    # auto | iterm | ghostty | wezterm | kitty | terminal
 theme = "system"               # system | light | dark
 
+# Optional per-provider default open mode ("auto" | "gui" | "cli")
+[default_open_mode]
+antigravity = "gui"
+codex = "gui"
+cursor = "gui"
+# opencode = "cli"
+
 # Optional custom storage root overrides per provider
 [provider_roots]
 # codex = ["/custom/path/.codex"]

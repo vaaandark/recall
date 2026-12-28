@@ -1136,15 +1136,53 @@ kbd {
 }
 
 .sp-modal {
-  width: 440px;
+  width: 460px;
+  max-height: calc(100vh - 36px);
+  overflow-y: auto;
   background: var(--surface-elevated);
   border: 1px solid var(--border-strong);
   border-radius: 12px;
-  padding: 18px 20px;
+  padding: 16px 20px;
   box-shadow: var(--popover-shadow);
   display: flex;
   flex-direction: column;
+  gap: 10px;
+}
+
+.sp-open-modes {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+}
+
+.sp-open-mode-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   gap: 12px;
+}
+
+.sp-open-mode-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.sp-segmented-sm {
+  width: 174px;
+  padding: 2px;
+}
+
+.sp-segmented-sm .sp-seg-btn {
+  padding: 3px 6px;
+  font-size: 11px;
 }
 
 .sp-modal-head {

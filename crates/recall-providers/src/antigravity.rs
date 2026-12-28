@@ -386,27 +386,33 @@ impl SessionProvider for AntigravityProvider {
             },
         }];
 
-        if !session.workspace_path.is_empty() {
-            actions.push(SessionAction {
-                id: "open_app".to_string(),
-                label: "Open in Antigravity App (Copy Title)".to_string(),
-                description: format!(
-                    "Open {} in Antigravity and copy '{}' to clipboard for quick search",
-                    session.workspace_path, session.title
+        let open_target = if !session.workspace_path.is_empty() {
+            session.workspace_path.clone()
+        } else {
+            dirs::home_dir()
+                .unwrap_or_else(|| PathBuf::from("."))
+                .to_string_lossy()
+                .to_string()
+        };
+        actions.push(SessionAction {
+            id: "open_app".to_string(),
+            label: "Open in Antigravity App".to_string(),
+            description: format!(
+                "Open {} in Antigravity and copy '{}' to clipboard for quick search",
+                open_target, session.title
+            ),
+            is_primary: false,
+            spec: ActionSpec::OpenPath {
+                path: open_target.clone(),
+                app: Some("Antigravity".to_string()),
+                reveal_in_finder: false,
+                clipboard_hint: Some(session.title.clone()),
+                display: format!(
+                    "Open {} in Antigravity (copied title to clipboard)",
+                    open_target
                 ),
-                is_primary: false,
-                spec: ActionSpec::OpenPath {
-                    path: session.workspace_path.clone(),
-                    app: Some("Antigravity".to_string()),
-                    reveal_in_finder: false,
-                    clipboard_hint: Some(session.title.clone()),
-                    display: format!(
-                        "Open {} in Antigravity (copied title to clipboard)",
-                        session.workspace_path
-                    ),
-                },
-            });
-        }
+            },
+        });
 
         if let Some(brain_dir) = session.locator.extra.get("brain_dir") {
             if Path::new(brain_dir).exists() {

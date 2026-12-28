@@ -1,4 +1,5 @@
 use anyhow::{Context, Result};
+use recall_protocol::{ActionSpec, SessionAction};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs;
@@ -148,6 +149,9 @@ pub struct RecallConfig {
     /// Disabled provider IDs.
     #[serde(default)]
     pub disabled_providers: Vec<String>,
+    /// Optional per-provider default open mode ("auto" | "gui" | "cli").
+    #[serde(default)]
+    pub default_open_mode: BTreeMap<String, String>,
 }
 
 impl RecallConfig {
@@ -216,5 +220,98 @@ impl RecallConfig {
         self.ai_ignore_workspaces
             .iter()
             .any(|pat| !pat.is_empty() && lower.contains(&pat.to_ascii_lowercase()))
+    }
+
+    /// Reorder a provider's session actions according to `[default_open_mode]` ("auto" | "gui" | "cli").
+    pub fn order_actions_for_provider(
+        &self,
+        provider_id: &str,
+        mut actions: Vec<SessionAction>,
+    ) -> Vec<SessionAction> {
+        if actions.len() <= 1 {
+            return actions;
+        }
+        let pref = self
+            .default_open_mode
+            .get(provider_id)
+            .map(|s| s.trim().to_ascii_lowercase())
+            .unwrap_or_default();
+
+        let target_idx = match pref.as_str() {
+            "gui" | "app" | "ide" => actions.iter().position(|a| {
+                matches!(a.id.as_str(), "open_app" | "open_ide")
+                    || matches!(
+                        &a.spec,
+                        ActionSpec::OpenUrl { .. } | ActionSpec::OpenPath { app: Some(_), .. }
+                    )
+            }),
+            "cli" | "terminal" => actions.iter().position(|a| {
+                a.id == "resume_cli" || matches!(&a.spec, ActionSpec::ShellCommand { .. })
+            }),
+            _ => None,
+        };
+
+        if let Some(idx) = target_idx {
+            if idx != 0 {
+                let preferred = actions.remove(idx);
+                actions.insert(0, preferred);
+            }
+            for (i, a) in actions.iter_mut().enumerate() {
+                a.is_primary = i == 0;
+            }
+        }
+        actions
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_actions() -> Vec<SessionAction> {
+        vec![
+            SessionAction {
+                id: "resume_cli".to_string(),
+                label: "Resume in CLI".to_string(),
+                description: "cli resume".to_string(),
+                is_primary: true,
+                spec: ActionSpec::ShellCommand {
+                    program: "codex".to_string(),
+                    args: vec!["resume".to_string(), "1".to_string()],
+                    cwd: None,
+                    display: "codex resume 1".to_string(),
+                },
+            },
+            SessionAction {
+                id: "open_app".to_string(),
+                label: "Open in App".to_string(),
+                description: "codex://threads/1".to_string(),
+                is_primary: false,
+                spec: ActionSpec::OpenUrl {
+                    url: "codex://threads/1".to_string(),
+                    clipboard_hint: None,
+                    display: "Open app".to_string(),
+                },
+            },
+        ]
+    }
+
+    #[test]
+    fn prefers_gui_or_cli_action_per_provider_config() {
+        let mut cfg = RecallConfig::default();
+        cfg.default_open_mode
+            .insert("codex".to_string(), "gui".to_string());
+
+        let gui_first = cfg.order_actions_for_provider("codex", sample_actions());
+        assert_eq!(gui_first[0].id, "open_app");
+        assert!(gui_first[0].is_primary);
+        assert!(!gui_first[1].is_primary);
+
+        cfg.default_open_mode
+            .insert("codex".to_string(), "cli".to_string());
+        let cli_first = cfg.order_actions_for_provider("codex", gui_first);
+        assert_eq!(cli_first[0].id, "resume_cli");
+        assert!(cli_first[0].is_primary);
+        assert!(!cli_first[1].is_primary);
     }
 }
