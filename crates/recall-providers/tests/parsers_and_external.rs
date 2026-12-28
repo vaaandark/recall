@@ -175,6 +175,14 @@ fn test_antigravity_pbtxt_and_transcript_and_actions() {
             )
     }));
 
+    // App (GUI) sessions must NOT offer `agy --resume` since CLI cannot load GUI trajectories
+    let mut app_sess = sess.clone();
+    app_sess.client_surface = ClientSurface::App;
+    let app_actions = prov.list_actions(&app_sess);
+    assert_eq!(app_actions[0].id, "open_app");
+    assert!(app_actions[0].is_primary);
+    assert!(!app_actions.iter().any(|a| a.id == "resume_cli"));
+
     let _ = fs::remove_dir_all(&root);
 }
 
@@ -276,14 +284,14 @@ fn test_cursor_actions_surface_order() {
         &ide_actions[0].spec,
         ActionSpec::OpenUrl { url, .. } if url == "cursor://anysphere.cursor-deeplink/agent?id=abc"
     ));
-    assert!(ide_actions.iter().any(|a| a.id == "resume_cli"));
+    assert!(!ide_actions.iter().any(|a| a.id == "resume_cli"));
     assert!(ide_actions.iter().any(|a| a.id == "open_workspace"));
 
     let mut cli_sess = ide_sess;
     cli_sess.client_surface = ClientSurface::Cli;
     let cli_actions = prov.list_actions(&cli_sess);
     assert_eq!(cli_actions[0].id, "resume_cli");
-    assert_eq!(cli_actions[1].id, "open_ide");
+    assert!(!cli_actions.iter().any(|a| a.id == "open_ide"));
 }
 
 #[test]

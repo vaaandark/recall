@@ -377,7 +377,7 @@ impl SessionProvider for CursorProvider {
             let surface = if *is_subagent {
                 ClientSurface::Subagent
             } else {
-                ClientSurface::Cli
+                ClientSurface::Ide
             };
             upserted.push(SessionMeta {
                 uid: make_uid("cursor", id),
@@ -558,34 +558,22 @@ impl SessionProvider for CursorProvider {
         };
 
         if session.client_surface == ClientSurface::Cli {
+            // Cursor CLI (`cursor-agent`) stores chats separately in `~/.cursor/chats`
             actions.push(SessionAction {
                 id: "resume_cli".to_string(),
                 label: "Resume in Cursor CLI".to_string(),
                 description: format!("cursor-agent --resume {}", session.native_id),
                 is_primary: true,
                 spec: cli_resume,
-            });
-            actions.push(SessionAction {
-                id: "open_ide".to_string(),
-                label: "Open Session in Cursor GUI".to_string(),
-                description: deeplink_url,
-                is_primary: false,
-                spec: gui_deeplink,
             });
         } else {
+            // Cursor IDE composer sessions can only be resumed in Cursor GUI, not `cursor-agent` CLI
             actions.push(SessionAction {
                 id: "open_ide".to_string(),
                 label: "Open Session in Cursor GUI".to_string(),
                 description: deeplink_url,
                 is_primary: true,
                 spec: gui_deeplink,
-            });
-            actions.push(SessionAction {
-                id: "resume_cli".to_string(),
-                label: "Resume in Cursor CLI".to_string(),
-                description: format!("cursor-agent --resume {}", session.native_id),
-                is_primary: false,
-                spec: cli_resume,
             });
         }
 

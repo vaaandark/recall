@@ -386,7 +386,10 @@ impl SessionProvider for CodexProvider {
             },
         };
 
-        let prefer_gui = session.client_surface == ClientSurface::App && has_codex_desktop_app();
+        let prefer_gui = matches!(
+            session.client_surface,
+            ClientSurface::App | ClientSurface::Ide
+        ) && has_codex_desktop_app();
         let mut actions = if prefer_gui {
             let mut app_primary = app_action;
             app_primary.is_primary = true;

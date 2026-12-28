@@ -369,22 +369,29 @@ impl SessionProvider for AntigravityProvider {
     }
 
     fn list_actions(&self, session: &SessionMeta) -> Vec<SessionAction> {
-        let mut actions = vec![SessionAction {
-            id: "resume_cli".to_string(),
-            label: "Resume in agy CLI".to_string(),
-            description: format!("agy --resume {}", session.native_id),
-            is_primary: true,
-            spec: ActionSpec::ShellCommand {
-                program: "agy".to_string(),
-                args: vec!["--resume".to_string(), session.native_id.clone()],
-                cwd: if session.workspace_path.is_empty() {
-                    None
-                } else {
-                    Some(session.workspace_path.clone())
+        let mut actions = Vec::new();
+        let is_cli_session = session.client_surface == ClientSurface::Cli;
+
+        // Antigravity GUI (`App`) trajectories cannot be resumed in `agy` CLI (`trajectory not found`),
+        // so only expose `agy --resume` for genuine CLI sessions (`CORTEX_TRAJECTORY_SOURCE_CLI`).
+        if is_cli_session {
+            actions.push(SessionAction {
+                id: "resume_cli".to_string(),
+                label: "Resume in agy CLI".to_string(),
+                description: format!("agy --resume {}", session.native_id),
+                is_primary: true,
+                spec: ActionSpec::ShellCommand {
+                    program: "agy".to_string(),
+                    args: vec!["--resume".to_string(), session.native_id.clone()],
+                    cwd: if session.workspace_path.is_empty() {
+                        None
+                    } else {
+                        Some(session.workspace_path.clone())
+                    },
+                    display: format!("agy --resume {}", session.native_id),
                 },
-                display: format!("agy --resume {}", session.native_id),
-            },
-        }];
+            });
+        }
 
         let open_target = if !session.workspace_path.is_empty() {
             session.workspace_path.clone()
@@ -401,7 +408,7 @@ impl SessionProvider for AntigravityProvider {
                 "Open {} in Antigravity and copy '{}' to clipboard for quick search",
                 open_target, session.title
             ),
-            is_primary: false,
+            is_primary: !is_cli_session,
             spec: ActionSpec::OpenPath {
                 path: open_target.clone(),
                 app: Some("Antigravity".to_string()),
