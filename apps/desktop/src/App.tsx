@@ -73,12 +73,15 @@ interface AskEvent {
   summary?: string;
 }
 
+type ThemeMode = "system" | "light" | "dark";
+
 interface SettingsPayload {
   api_base: string;
   model: string;
   api_key_configured: boolean;
   hotkey: string;
   preferred_terminal: string;
+  theme: ThemeMode;
   redact_before_send: boolean;
   stats: {
     total_sessions: number;
@@ -97,16 +100,17 @@ const PROVIDERS = [
 ];
 
 const TERMINALS = ["auto", "iterm", "ghostty", "wezterm", "kitty", "terminal"];
+const THEMES: ThemeMode[] = ["system", "light", "dark"];
 
 function formatRelative(ms: number): string {
   if (!ms) return "";
   const diff = Math.max(0, Date.now() - ms);
   const mins = Math.floor(diff / 60000);
-  if (mins < 60) return `${mins}m ago`;
+  if (mins < 60) return `${mins}m`;
   const hrs = Math.floor(mins / 60);
-  if (hrs < 24) return `${hrs}h ago`;
+  if (hrs < 24) return `${hrs}h`;
   const days = Math.floor(hrs / 24);
-  if (days < 30) return `${days}d ago`;
+  if (days < 30) return `${days}d`;
   return new Date(ms).toLocaleDateString();
 }
 
@@ -114,6 +118,21 @@ function shortWorkspace(ws: string): string {
   if (!ws) return "";
   const parts = ws.split("/").filter(Boolean);
   return parts.slice(-2).join("/");
+}
+
+function providerLabel(id: string): string {
+  switch (id) {
+    case "cursor":
+      return "Cursor";
+    case "codex":
+      return "Codex";
+    case "antigravity":
+      return "Antigravity";
+    case "opencode":
+      return "OpenCode";
+    default:
+      return id;
+  }
 }
 
 function renderFormattedText(text: string): React.ReactNode {
@@ -139,12 +158,72 @@ function renderFormattedText(text: string): React.ReactNode {
   });
 }
 
+function SearchIcon() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="11" cy="11" r="7.5" />
+      <line x1="20" y1="20" x2="16.5" y2="16.5" />
+    </svg>
+  );
+}
+
+function SparkleIcon() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+      <path d="M12 2l2.1 6.4L20.5 10.5l-6.4 2.1L12 19l-2.1-6.4-6.4-2.1 6.4-2.1L12 2z" />
+    </svg>
+  );
+}
+
+function ThemeIcon({ resolved }: { resolved: "light" | "dark" }) {
+  if (resolved === "dark") {
+    return (
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+        <circle cx="12" cy="12" r="4.5" />
+        <path d="M12 2v2.5M12 19.5V22M4.93 4.93l1.77 1.77M17.3 17.3l1.77 1.77M2 12h2.5M19.5 12H22M4.93 19.07l1.77-1.77M17.3 6.7l1.77-1.77" />
+      </svg>
+    );
+  }
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+    </svg>
+  );
+}
+
+function SettingsIcon() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="12" cy="12" r="3" />
+      <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+    </svg>
+  );
+}
+
+function SyncIcon({ spinning }: { spinning: boolean }) {
+  return (
+    <svg className={spinning ? "spin" : ""} width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+      <path d="M3 3v5h5" />
+      <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
+      <path d="M16 16h5v5" />
+    </svg>
+  );
+}
+
 export default function App() {
   const [mode, setMode] = useState<"search" | "ai">("search");
   const [query, setQuery] = useState("");
   const [provider, setProvider] = useState("all");
   const [onlyArchived, setOnlyArchived] = useState(false);
   const [hideSubagents, setHideSubagents] = useState(true);
+
+  const [themePref, setThemePref] = useState<ThemeMode>("system");
+  const [systemDark, setSystemDark] = useState(() =>
+    typeof window !== "undefined"
+      ? window.matchMedia("(prefers-color-scheme: dark)").matches
+      : true
+  );
 
   const [hits, setHits] = useState<SearchHit[]>([]);
   const [selectedIdx, setSelectedIdx] = useState(0);
@@ -166,13 +245,60 @@ export default function App() {
   const [apiKeyInput, setApiKeyInput] = useState("");
   const [hotkeyInput, setHotkeyInput] = useState("Alt+Space");
   const [terminalInput, setTerminalInput] = useState("auto");
+  const [themeInput, setThemeInput] = useState<ThemeMode>("system");
   const [syncing, setSyncing] = useState(false);
 
   const inputRef = useRef<HTMLInputElement>(null);
 
+  const resolvedTheme: "light" | "dark" =
+    themePref === "system" ? (systemDark ? "dark" : "light") : themePref;
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = resolvedTheme;
+  }, [resolvedTheme]);
+
+  useEffect(() => {
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const onChange = (e: MediaQueryListEvent) => setSystemDark(e.matches);
+    mq.addEventListener("change", onChange);
+    // Load initial saved theme preference from backend
+    invoke<SettingsPayload>("get_settings")
+      .then((s) => {
+        if (s && s.theme) {
+          setThemePref(s.theme);
+          setThemeInput(s.theme);
+          setSettings(s);
+        }
+      })
+      .catch(() => {});
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+
   const notify = (msg: string) => {
     setToast(msg);
-    setTimeout(() => setToast(null), 2800);
+    setTimeout(() => setToast(null), 2600);
+  };
+
+  const toggleThemeQuick = async () => {
+    const next: ThemeMode = resolvedTheme === "dark" ? "light" : "dark";
+    setThemePref(next);
+    setThemeInput(next);
+    try {
+      const s = settings ?? (await invoke<SettingsPayload>("get_settings"));
+      await invoke("save_settings", {
+        input: {
+          api_base: s.api_base,
+          model: s.model,
+          api_key: null,
+          hotkey: s.hotkey,
+          preferred_terminal: s.preferred_terminal || "auto",
+          theme: next,
+          redact_before_send: s.redact_before_send,
+        },
+      });
+    } catch {
+      // Theme still updates locally even in preview/offline mode
+    }
   };
 
   const runSearch = useCallback(async () => {
@@ -303,7 +429,7 @@ export default function App() {
         await navigator.clipboard.writeText(res.copied_text).catch(() => {});
       }
       setShowActionMenu(false);
-      notify(res.executed ? `Launched: ${res.display}` : `Copied: ${res.display}`);
+      notify(res.executed ? res.display : `Copied: ${res.display}`);
     } catch (err) {
       notify(String(err));
     }
@@ -317,6 +443,7 @@ export default function App() {
       setModelInput(s.model);
       setHotkeyInput(s.hotkey);
       setTerminalInput(s.preferred_terminal || "auto");
+      setThemeInput(s.theme || "system");
       setApiKeyInput("");
       setShowSettings(true);
     } catch (err) {
@@ -333,9 +460,11 @@ export default function App() {
           api_key: apiKeyInput || null,
           hotkey: hotkeyInput,
           preferred_terminal: terminalInput,
+          theme: themeInput,
           redact_before_send: true,
         },
       });
+      setThemePref(themeInput);
       setShowSettings(false);
       notify("Settings saved");
     } catch (err) {
@@ -349,7 +478,7 @@ export default function App() {
       const rep = await invoke<{ total_updated: number; elapsed_ms: number }>("sync_now", {
         full: false,
       });
-      notify(`Synced ${rep.total_updated} updated sessions in ${rep.elapsed_ms}ms`);
+      notify(`Synced ${rep.total_updated} updates in ${rep.elapsed_ms}ms`);
       runSearch();
     } catch (err) {
       notify(String(err));
@@ -411,289 +540,374 @@ export default function App() {
   const primaryAction = actions[0];
 
   return (
-    <div className="shell" onKeyDown={handleKeyDown}>
-      {/* Top Spotlight Search Bar */}
-      <div className="search-bar" data-tauri-drag-region>
-        <button
-          className={`mode-pill ${mode}`}
-          onClick={() => setMode((m) => (m === "search" ? "ai" : "search"))}
-          title="Press Tab to toggle Search / Cloud AI Ask"
-        >
-          {mode === "ai" ? "✦ AI Ask" : "⌘ Search"}
-        </button>
+    <div className="spotlight" onKeyDown={handleKeyDown}>
+      {/* Spotlight Search Header */}
+      <div className="sp-search-row" data-tauri-drag-region>
+        <span className={`sp-leading-icon ${mode === "ai" ? "ai" : ""}`}>
+          {mode === "ai" ? <SparkleIcon /> : <SearchIcon />}
+        </span>
         <input
           ref={inputRef}
           autoFocus
-          className="search-input"
+          className="sp-input"
           value={query}
           onChange={(e) => onInputChange(e.target.value)}
           placeholder={
             mode === "ai"
-              ? "Ask across all IDE/CLI & archived sessions... (Press Enter)"
-              : "Search Cursor, Codex, Antigravity, OpenCode... (@codex @archived in:repo)"
+              ? "Ask Recall AI across your sessions..."
+              : "Recall Search"
           }
         />
-        {mode === "ai" && (
-          <button className="ask-btn" onClick={runAiAsk} disabled={aiLoading}>
-            {aiLoading ? "Thinking..." : "Ask ↵"}
-          </button>
-        )}
-        <button className="icon-btn" onClick={handleSync} disabled={syncing} title="Sync now">
-          {syncing ? "⟳" : "↻"}
-        </button>
-        <button className="icon-btn" onClick={openSettings} title="Settings (Cmd+,)">
-          ⚙
-        </button>
-      </div>
-
-      {/* Filter Pills */}
-      <div className="filters">
-        {PROVIDERS.map((p) => (
+        <div className="sp-header-right">
+          {mode === "ai" ? (
+            <button className="sp-primary-pill" onClick={runAiAsk} disabled={aiLoading}>
+              {aiLoading ? "Thinking…" : "Ask ↵"}
+            </button>
+          ) : (
+            <button
+              className="sp-mode-hint"
+              onClick={() => setMode("ai")}
+              title="Switch to Cloud AI Ask (Tab)"
+            >
+              Ask AI <kbd>Tab</kbd>
+            </button>
+          )}
           <button
-            key={p.id}
-            className={`chip ${provider === p.id ? "active" : ""}`}
-            onClick={() => setProvider(p.id)}
+            className="sp-icon-btn"
+            onClick={toggleThemeQuick}
+            title={`Switch to ${resolvedTheme === "dark" ? "Light" : "Dark"} mode`}
           >
-            {p.label}
+            <ThemeIcon resolved={resolvedTheme} />
           </button>
-        ))}
-        <span className="sep" />
-        <button
-          className={`chip ${onlyArchived ? "active amber" : ""}`}
-          onClick={() => setOnlyArchived((v) => !v)}
-        >
-          {onlyArchived ? "Archived Only" : "Active + Archived"}
-        </button>
-        <button
-          className={`chip ${hideSubagents ? "active" : ""}`}
-          onClick={() => setHideSubagents((v) => !v)}
-        >
-          {hideSubagents ? "Subagents Hidden" : "Include Subagents"}
-        </button>
+          <button className="sp-icon-btn" onClick={handleSync} disabled={syncing} title="Sync sessions">
+            <SyncIcon spinning={syncing} />
+          </button>
+          <button className="sp-icon-btn" onClick={openSettings} title="Settings (⌘,)">
+            <SettingsIcon />
+          </button>
+        </div>
       </div>
 
-      {/* Main Split Content */}
+      {/* Subtle macOS Scope Bar */}
+      <div className="sp-scope-bar">
+        <div className="sp-scope-tabs">
+          {PROVIDERS.map((p) => (
+            <button
+              key={p.id}
+              className={`sp-tab ${provider === p.id ? "active" : ""}`}
+              onClick={() => setProvider(p.id)}
+            >
+              {p.label}
+            </button>
+          ))}
+        </div>
+        <div className="sp-scope-toggles">
+          <button
+            className={`sp-toggle ${onlyArchived ? "active" : ""}`}
+            onClick={() => setOnlyArchived((v) => !v)}
+          >
+            Archived only
+          </button>
+          <button
+            className={`sp-toggle ${!hideSubagents ? "active" : ""}`}
+            onClick={() => setHideSubagents((v) => !v)}
+          >
+            Subagents
+          </button>
+        </div>
+      </div>
+
+      {/* Main Content Area */}
       {mode === "search" ? (
-        <div className="split">
-          <div className="list-pane">
+        <div className="sp-body">
+          {/* Left Spotlight Results List */}
+          <div className="sp-sidebar">
+            <div className="sp-section-label">
+              {query.trim() ? `Top Hits (${hits.length})` : `Recent Sessions (${hits.length})`}
+            </div>
             {hits.length === 0 ? (
-              <div className="empty">No matching sessions. Click ↻ to sync local IDE history.</div>
+              <div className="sp-empty">No matching sessions</div>
             ) : (
-              hits.map((h, idx) => (
-                <div
-                  key={h.session.uid}
-                  className={`hit-item ${idx === selectedIdx ? "selected" : ""}`}
-                  onClick={() => setSelectedIdx(idx)}
-                  onDoubleClick={() => runSessionAction(h.session.uid)}
-                >
-                  <div className="hit-badges">
-                    <span className={`badge p-${h.session.provider_id}`}>
-                      {h.session.provider_id}
-                    </span>
-                    <span className="badge surface">{h.session.client_surface}</span>
-                    {h.session.is_archived && <span className="badge archived">archived</span>}
-                    <span className="time">{formatRelative(h.session.updated_at_ms)}</span>
+              hits.map((h, idx) => {
+                const isSelected = idx === selectedIdx;
+                return (
+                  <div
+                    key={h.session.uid}
+                    className={`sp-row ${isSelected ? "selected" : ""}`}
+                    onClick={() => setSelectedIdx(idx)}
+                    onDoubleClick={() => runSessionAction(h.session.uid)}
+                  >
+                    <span className={`sp-dot dot-${h.session.provider_id}`} />
+                    <div className="sp-row-main">
+                      <div className="sp-row-title">{h.session.title}</div>
+                      <div className="sp-row-sub">
+                        {providerLabel(h.session.provider_id)}
+                        {" · "}
+                        {h.session.client_surface.toUpperCase()}
+                        {h.session.is_archived ? " · Archived" : ""}
+                        {h.session.workspace_path
+                          ? ` · ${shortWorkspace(h.session.workspace_path)}`
+                          : ""}
+                      </div>
+                    </div>
+                    <span className="sp-row-time">{formatRelative(h.session.updated_at_ms)}</span>
                   </div>
-                  <div className="hit-title">{h.session.title}</div>
-                  <div className="hit-meta">
-                    {shortWorkspace(h.session.workspace_path)}
-                    {h.matched_turn_start > 0 ? ` · Turn #${h.matched_turn_start}` : ""}
-                  </div>
-                </div>
-              ))
+                );
+              })
             )}
           </div>
 
-          <div className="preview-pane">
+          {/* Right Spotlight Inspector / Preview */}
+          <div className="sp-inspector">
             {selectedHit ? (
               <>
-                <div className="preview-header">
-                  <div className="preview-meta-col">
-                    <div className="preview-title">{selectedHit.session.title}</div>
-                    <div className="preview-sub">
-                      {selectedHit.session.uid} ·{" "}
-                      {selectedHit.session.workspace_path || "No workspace"}
+                <div className="sp-inspector-head">
+                  <div className="sp-inspector-meta">
+                    <div className="sp-inspector-kicker">
+                      <span className={`sp-dot dot-${selectedHit.session.provider_id}`} />
+                      <span>{providerLabel(selectedHit.session.provider_id)}</span>
+                      <span>·</span>
+                      <span>{selectedHit.session.client_surface.toUpperCase()}</span>
+                      {selectedHit.session.is_archived && (
+                        <span className="sp-archived-tag">Archived</span>
+                      )}
+                    </div>
+                    <div className="sp-inspector-title">{selectedHit.session.title}</div>
+                    <div className="sp-inspector-path">
+                      {selectedHit.session.workspace_path || selectedHit.session.uid}
                     </div>
                   </div>
-                  <div className="action-group">
+
+                  <div className="sp-action-wrap">
                     <button
-                      className="resume-btn"
+                      className="sp-open-btn"
                       onClick={() => runSessionAction(selectedHit.session.uid)}
                       title={primaryAction?.description}
                     >
-                      {primaryAction ? primaryAction.label : "Resume"} ⌘↵
+                      {primaryAction ? primaryAction.label : "Open"}
                     </button>
                     {actions.length > 1 && (
                       <button
-                        className="icon-btn"
+                        className="sp-more-btn"
                         onClick={() => setShowActionMenu((v) => !v)}
-                        title="More jump actions (Cmd+K)"
+                        title="More actions (⌘K)"
                       >
-                        ▾
+                        ⋯
                       </button>
                     )}
                     {showActionMenu && (
-                      <div className="action-menu">
+                      <div className="sp-popover">
                         {actions.map((a) => (
                           <button
                             key={a.id}
-                            className="action-menu-item"
+                            className="sp-popover-item"
                             onClick={() => runSessionAction(selectedHit.session.uid, a.id)}
                           >
-                            <div className="action-menu-label">{a.label}</div>
-                            <div className="action-menu-desc">{a.description}</div>
+                            <div className="sp-popover-title">{a.label}</div>
+                            <div className="sp-popover-desc">{a.description}</div>
                           </button>
                         ))}
                       </div>
                     )}
                   </div>
                 </div>
-                <div className="turns-scroll">
+
+                <div className="sp-transcript">
                   {loadingTurns ? (
-                    <div className="empty">Loading transcript...</div>
+                    <div className="sp-empty">Loading transcript…</div>
                   ) : turns.length === 0 ? (
-                    <div className="turn-card">
-                      <div className="turn-body">{selectedHit.snippet}</div>
+                    <div className="sp-turn">
+                      <div className="sp-turn-text">{selectedHit.snippet}</div>
                     </div>
                   ) : (
-                    turns.map((t) => (
-                      <div
-                        key={t.turn_index}
-                        className={`turn-card role-${t.role} ${
-                          t.turn_index >= selectedHit.matched_turn_start &&
-                          t.turn_index <= selectedHit.matched_turn_end
-                            ? "matched"
-                            : ""
-                        }`}
-                      >
-                        <div className="turn-role">
-                          #{t.turn_index} · {t.role.toUpperCase()}
+                    turns.map((t) => {
+                      const isMatch =
+                        t.turn_index >= selectedHit.matched_turn_start &&
+                        t.turn_index <= selectedHit.matched_turn_end;
+                      return (
+                        <div
+                          key={t.turn_index}
+                          className={`sp-turn ${isMatch ? "matched" : ""}`}
+                        >
+                          <div className="sp-turn-label">
+                            {t.role === "user" ? "You" : "Assistant"}
+                            <span className="sp-turn-num">#{t.turn_index}</span>
+                          </div>
+                          <div className="sp-turn-text">{t.text}</div>
                         </div>
-                        <pre className="turn-body">{t.text}</pre>
-                      </div>
-                    ))
+                      );
+                    })
                   )}
                 </div>
               </>
             ) : (
-              <div className="empty">Select a session to preview turns</div>
+              <div className="sp-empty">Select a session to preview</div>
             )}
           </div>
         </div>
       ) : (
-        <div className="ai-pane">
+        <div className="sp-ai-view">
           {aiTrace.length > 0 && (
-            <div className="ai-trace">
-              {aiTrace.map((t, i) => (
-                <div key={i} className="trace-line">
-                  · {t}
+            <div className="sp-ai-steps">
+              {aiTrace.map((line, i) => (
+                <div key={i} className="sp-ai-step">
+                  <span className="sp-ai-bullet" />
+                  <span>{line}</span>
                 </div>
               ))}
             </div>
           )}
-          {aiError && <div className="ai-error">{aiError}</div>}
+          {aiError && <div className="sp-ai-error">{aiError}</div>}
           {aiResp ? (
-            <div className="ai-result">
-              <div className="ai-answer">{renderFormattedText(aiResp.answer)}</div>
+            <div className="sp-ai-content">
+              <div className="sp-ai-answer">{renderFormattedText(aiResp.answer)}</div>
               {aiResp.citations.length > 0 && (
-                <div className="citations">
-                  <div className="cit-header">
-                    Cited Sessions ({aiResp.citations.length}) · {aiResp.model}
+                <div className="sp-citations">
+                  <div className="sp-section-label">
+                    Sources ({aiResp.citations.length}) · {aiResp.model}
                   </div>
                   {aiResp.citations.map((c) => (
-                    <div
+                    <button
                       key={c.uid}
-                      className="cit-card"
+                      className="sp-citation-row"
                       onClick={() => runSessionAction(c.uid)}
-                      title="Click to jump/resume this session"
+                      title="Click to jump into this session"
                     >
-                      <span className={`badge p-${c.provider_id}`}>{c.provider_id}</span>
-                      {c.is_archived && <span className="badge archived">archived</span>}
-                      <span className="cit-title">{c.title}</span>
-                      <span className="cit-turn">
-                        Turn #{c.turn_start}-{c.turn_end}
+                      <span className={`sp-dot dot-${c.provider_id}`} />
+                      <span className="sp-citation-title">{c.title}</span>
+                      <span className="sp-citation-meta">
+                        {providerLabel(c.provider_id)}
+                        {c.is_archived ? " · Archived" : ""}
+                        {` · #${c.turn_start}`}
                       </span>
-                    </div>
+                    </button>
                   ))}
                 </div>
               )}
             </div>
           ) : (
             !aiLoading && (
-              <div className="empty">
-                Cloud AI Agentic Search (zero local models). Ask naturally, e.g.
-                <br />
-                <code>What was the root cause of the Redis timeout in my archived sessions?</code>
+              <div className="sp-empty sp-ai-placeholder">
+                <div className="sp-ai-placeholder-title">Ask Recall AI</div>
+                <div>
+                  Search across Cursor, Codex, Antigravity, and OpenCode — including archived
+                  sessions.
+                </div>
+                <div className="sp-ai-example">
+                  “What caused the Redis connection pool timeout in my archived sessions?”
+                </div>
               </div>
             )
           )}
         </div>
       )}
 
-      {/* Footer Shortcut Legend */}
-      <div className="footer">
-        <span>Tab Search/AI</span>
-        <span>↑↓ Navigate</span>
-        <span>⌘↵ Jump/Resume</span>
-        <span>⌘K Actions</span>
-        <span>⌘, Settings</span>
-        <span>Esc Hide</span>
-        {toast && <span className="toast">{toast}</span>}
+      {/* Quiet Native Footer */}
+      <div className="sp-footer">
+        <span>
+          <kbd>Tab</kbd> {mode === "search" ? "Ask AI" : "Search"}
+        </span>
+        <span>
+          <kbd>⌘</kbd>
+          <kbd>↵</kbd> Open
+        </span>
+        <span>
+          <kbd>⌘</kbd>
+          <kbd>K</kbd> Actions
+        </span>
+        <span>
+          <kbd>⌘</kbd>
+          <kbd>,</kbd> Settings
+        </span>
+        {toast ? (
+          <span className="sp-toast">{toast}</span>
+        ) : (
+          <span className="sp-footer-right">
+            <kbd>Esc</kbd> Close
+          </span>
+        )}
       </div>
 
-      {/* Settings Drawer */}
+      {/* Native Sheet Settings Modal */}
       {showSettings && (
-        <div className="modal-backdrop" onClick={() => setShowSettings(false)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
-            <h3>Recall Settings (Cloud LLM · Zero Local Models)</h3>
-            {settings && (
-              <div className="stats-bar">
-                Indexed: {settings.stats.total_sessions} sessions ({settings.stats.active_sessions}{" "}
-                active, {settings.stats.archived_sessions} archived) · {settings.stats.total_chunks}{" "}
-                chunks
+        <div className="sp-modal-backdrop" onClick={() => setShowSettings(false)}>
+          <div className="sp-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="sp-modal-head">
+              <h3>Preferences</h3>
+              {settings && (
+                <span className="sp-modal-stats">
+                  {settings.stats.total_sessions} sessions · {settings.stats.archived_sessions}{" "}
+                  archived
+                </span>
+              )}
+            </div>
+
+            <div className="sp-field">
+              <label>Appearance</label>
+              <div className="sp-segmented">
+                {THEMES.map((t) => (
+                  <button
+                    key={t}
+                    className={`sp-seg-btn ${themeInput === t ? "active" : ""}`}
+                    onClick={() => {
+                      setThemeInput(t);
+                      setThemePref(t);
+                    }}
+                  >
+                    {t.charAt(0).toUpperCase() + t.slice(1)}
+                  </button>
+                ))}
               </div>
-            )}
-            <label>
-              API Base URL (OpenAI-compatible)
+            </div>
+
+            <div className="sp-field">
+              <label>Cloud LLM Base URL</label>
               <input value={apiBaseInput} onChange={(e) => setApiBaseInput(e.target.value)} />
-            </label>
-            <label>
-              Model
-              <input value={modelInput} onChange={(e) => setModelInput(e.target.value)} />
-            </label>
-            <label>
-              API Key {settings?.api_key_configured ? "(configured — leave blank to keep)" : ""}
+            </div>
+
+            <div className="sp-field-row">
+              <div className="sp-field">
+                <label>Model</label>
+                <input value={modelInput} onChange={(e) => setModelInput(e.target.value)} />
+              </div>
+              <div className="sp-field">
+                <label>Terminal</label>
+                <select
+                  value={terminalInput}
+                  onChange={(e) => setTerminalInput(e.target.value)}
+                >
+                  {TERMINALS.map((t) => (
+                    <option key={t} value={t}>
+                      {t}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="sp-field">
+              <label>
+                API Key {settings?.api_key_configured ? "(configured — blank keeps current)" : ""}
+              </label>
               <input
                 type="password"
                 value={apiKeyInput}
                 onChange={(e) => setApiKeyInput(e.target.value)}
                 placeholder="sk-..."
               />
-            </label>
-            <label>
-              Preferred Terminal for CLI Resume
-              <select
-                value={terminalInput}
-                onChange={(e) => setTerminalInput(e.target.value)}
-                className="select-input"
-              >
-                {TERMINALS.map((t) => (
-                  <option key={t} value={t}>
-                    {t}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Global Hotkey (takes effect on restart)
+            </div>
+
+            <div className="sp-field">
+              <label>Global Hotkey (restart to apply)</label>
               <input value={hotkeyInput} onChange={(e) => setHotkeyInput(e.target.value)} />
-            </label>
-            <div className="modal-actions">
-              <button className="chip" onClick={() => setShowSettings(false)}>
+            </div>
+
+            <div className="sp-modal-actions">
+              <button className="sp-btn-secondary" onClick={() => setShowSettings(false)}>
                 Cancel
               </button>
-              <button className="ask-btn" onClick={handleSaveSettings}>
-                Save
+              <button className="sp-open-btn" onClick={handleSaveSettings}>
+                Done
               </button>
             </div>
           </div>

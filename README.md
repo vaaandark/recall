@@ -28,9 +28,13 @@
 <br />
 
 <div align="center">
-  <img src="docs/assets/screenshot-search.png" alt="Recall Spotlight Popup — Instant Search & Jump Actions" width="96%" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshot-search-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/screenshot-search-light.png" />
+    <img src="docs/assets/screenshot-search-dark.png" alt="Recall macOS Spotlight Popup — Instant Search (Light & Dark)" width="96%" />
+  </picture>
   <br />
-  <sub>Press <kbd>⌥</kbd> + <kbd>Space</kbd> anywhere to search active &amp; archived sessions across Cursor, Codex, Antigravity, and OpenCode, preview matched turns, and jump straight back with <kbd>⌘</kbd> + <kbd>↵</kbd> or <kbd>⌘</kbd> + <kbd>K</kbd>.</sub>
+  <sub>Press <kbd>⌥</kbd> + <kbd>Space</kbd> anywhere to search active &amp; archived sessions across Cursor, Codex, Antigravity, and OpenCode — with native Light &amp; Dark themes and <kbd>⌘</kbd> + <kbd>↵</kbd> instant jump.</sub>
 </div>
 
 <br />
@@ -39,9 +43,13 @@
   <table>
     <tr>
       <td width="50%" align="center" valign="top">
-        <img src="docs/assets/screenshot-ai-ask.png" alt="Recall Cloud AI Agentic Search with Citations" width="100%" />
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshot-ai-dark.png" />
+          <source media="(prefers-color-scheme: light)" srcset="docs/assets/screenshot-ai-light.png" />
+          <img src="docs/assets/screenshot-ai-dark.png" alt="Recall Cloud AI Agentic Search with Citations" width="100%" />
+        </picture>
         <br />
-        <sub><strong>Cloud AI Agentic Search (<kbd>Tab</kbd> / <code>?</code>)</strong> — multi-query FTS5 expansion, turn drill-down, secret scrubbing, and clickable session citations (0 MB local models).</sub>
+        <sub><strong>Cloud AI Agentic Search (<kbd>Tab</kbd> / <code>?</code>)</strong> — multi-query FTS5 expansion, turn drill-down, secret scrubbing, and clickable sources (0 MB local models).</sub>
       </td>
       <td width="50%" align="center" valign="top">
         <img src="docs/assets/screenshot-cli.png" alt="Recall Terminal CLI Output" width="100%" />

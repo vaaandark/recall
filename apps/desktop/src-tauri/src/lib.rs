@@ -28,6 +28,7 @@ struct SettingsPayload {
     api_key_configured: bool,
     hotkey: String,
     preferred_terminal: String,
+    theme: String,
     redact_before_send: bool,
     stats: IndexStats,
 }
@@ -39,6 +40,7 @@ struct SaveSettingsInput {
     api_key: Option<String>,
     hotkey: String,
     preferred_terminal: String,
+    theme: String,
     redact_before_send: bool,
 }
 
@@ -194,6 +196,7 @@ fn get_settings(state: State<'_, Arc<AppState>>) -> Result<SettingsPayload, Stri
         api_key_configured: cfg.llm.resolved_api_key().is_some(),
         hotkey: cfg.gui.hotkey.clone(),
         preferred_terminal: cfg.gui.preferred_terminal.clone(),
+        theme: cfg.gui.theme.clone(),
         redact_before_send: cfg.llm.redact_before_send,
         stats,
     })
@@ -212,6 +215,7 @@ fn save_settings(state: State<'_, Arc<AppState>>, input: SaveSettingsInput) -> R
     cfg.llm.redact_before_send = input.redact_before_send;
     cfg.gui.hotkey = input.hotkey;
     cfg.gui.preferred_terminal = input.preferred_terminal;
+    cfg.gui.theme = input.theme;
     cfg.save().map_err(|e| e.to_string())
 }
 

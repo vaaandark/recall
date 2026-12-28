@@ -104,6 +104,9 @@ pub struct GuiConfig {
     /// Preferred terminal emulator when resuming CLI sessions from GUI ("auto" | "iterm" | "ghostty" | "wezterm" | "kitty" | "terminal").
     #[serde(default = "default_terminal")]
     pub preferred_terminal: String,
+    /// GUI appearance theme ("system" | "light" | "dark").
+    #[serde(default = "default_theme")]
+    pub theme: String,
 }
 
 fn default_hotkey() -> String {
@@ -114,6 +117,10 @@ fn default_terminal() -> String {
     "auto".to_string()
 }
 
+fn default_theme() -> String {
+    "system".to_string()
+}
+
 impl Default for GuiConfig {
     fn default() -> Self {
         Self {
@@ -121,6 +128,7 @@ impl Default for GuiConfig {
             include_archived_by_default: true,
             hide_subagents_by_default: false,
             preferred_terminal: default_terminal(),
+            theme: default_theme(),
         }
     }
 }
