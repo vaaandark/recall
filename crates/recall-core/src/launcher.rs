@@ -1,0 +1,367 @@
+use anyhow::{anyhow, Result};
+use recall_protocol::ActionSpec;
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+#[derive(Debug, Clone)]
+pub enum LaunchMode {
+    /// Execute interactive shell commands directly in the current terminal (for CLI `recall resume`).
+    InCurrentTerminal,
+    /// Open a new terminal tab/window on the desktop (for floating GUI popup).
+    InNewTerminal { preferred_terminal: String },
+    /// Do not execute; only format the shell command / action description.
+    DryRun,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LaunchOutcome {
+    pub executed: bool,
+    pub display: String,
+    pub command_line: Option<String>,
+    pub copied_text: Option<String>,
+}
+
+/// Format a `ShellCommand` as a safe single-line POSIX command string.
+pub fn format_shell_command(program: &str, args: &[String], cwd: Option<&str>) -> String {
+    let mut parts = Vec::with_capacity(args.len() + 1);
+    parts.push(shell_escape(program));
+    for a in args {
+        parts.push(shell_escape(a));
+    }
+    let cmd = parts.join(" ");
+    match cwd {
+        Some(dir) if !dir.trim().is_empty() => format!("cd {} && {}", shell_escape(dir), cmd),
+        _ => cmd,
+    }
+}
+
+fn shell_escape(s: &str) -> String {
+    if !s.is_empty()
+        && s.chars().all(|c| {
+            c.is_ascii_alphanumeric() || matches!(c, '/' | '.' | '_' | '-' | ':' | '=' | '+')
+        })
+    {
+        s.to_string()
+    } else {
+        format!("'{}'", s.replace('\'', "'\\''"))
+    }
+}
+
+/// Execute any `ActionSpec` cleanly across CLI and Desktop GUI contexts.
+pub fn execute_action(spec: &ActionSpec, mode: &LaunchMode) -> Result<LaunchOutcome> {
+    match spec {
+        ActionSpec::ShellCommand {
+            program,
+            args,
+            cwd,
+            display,
+        } => {
+            let full_cmd = format_shell_command(program, args, cwd.as_deref());
+            match mode {
+                LaunchMode::DryRun => Ok(LaunchOutcome {
+                    executed: false,
+                    display: display.clone(),
+                    command_line: Some(full_cmd.clone()),
+                    copied_text: Some(full_cmd),
+                }),
+                LaunchMode::InCurrentTerminal => {
+                    let mut cmd = Command::new(program);
+                    cmd.args(args);
+                    if let Some(dir) = cwd {
+                        if PathBuf::from(dir).is_dir() {
+                            cmd.current_dir(dir);
+                        }
+                    }
+                    let status = cmd.status()?;
+                    if !status.success() {
+                        return Err(anyhow!(
+                            "resume command '{}' exited with {}",
+                            display,
+                            status
+                        ));
+                    }
+                    Ok(LaunchOutcome {
+                        executed: true,
+                        display: display.clone(),
+                        command_line: Some(full_cmd),
+                        copied_text: None,
+                    })
+                }
+                LaunchMode::InNewTerminal { preferred_terminal } => {
+                    let launched = launch_in_desktop_terminal(&full_cmd, preferred_terminal)?;
+                    Ok(LaunchOutcome {
+                        executed: launched,
+                        display: display.clone(),
+                        command_line: Some(full_cmd.clone()),
+                        copied_text: Some(full_cmd),
+                    })
+                }
+            }
+        }
+        ActionSpec::OpenPath {
+            path,
+            app,
+            reveal_in_finder,
+            display,
+        } => {
+            if matches!(mode, LaunchMode::DryRun) {
+                return Ok(LaunchOutcome {
+                    executed: false,
+                    display: display.clone(),
+                    command_line: None,
+                    copied_text: Some(path.clone()),
+                });
+            }
+            open_path_native(path, app.as_deref(), *reveal_in_finder)?;
+            Ok(LaunchOutcome {
+                executed: true,
+                display: display.clone(),
+                command_line: None,
+                copied_text: Some(path.clone()),
+            })
+        }
+        ActionSpec::OpenUrl { url, display } => {
+            if matches!(mode, LaunchMode::DryRun) {
+                return Ok(LaunchOutcome {
+                    executed: false,
+                    display: display.clone(),
+                    command_line: None,
+                    copied_text: Some(url.clone()),
+                });
+            }
+            open_url_native(url)?;
+            Ok(LaunchOutcome {
+                executed: true,
+                display: display.clone(),
+                command_line: None,
+                copied_text: Some(url.clone()),
+            })
+        }
+        ActionSpec::CopyText { text, display } => {
+            if !matches!(mode, LaunchMode::DryRun) {
+                let _ = copy_to_clipboard_native(text);
+            }
+            Ok(LaunchOutcome {
+                executed: true,
+                display: display.clone(),
+                command_line: None,
+                copied_text: Some(text.clone()),
+            })
+        }
+    }
+}
+
+fn open_path_native(path: &str, app: Option<&str>, reveal_in_finder: bool) -> Result<()> {
+    #[cfg(target_os = "macos")]
+    {
+        let mut cmd = Command::new("open");
+        if reveal_in_finder {
+            cmd.arg("-R");
+        } else if let Some(app_name) = app {
+            cmd.arg("-a").arg(app_name);
+        }
+        cmd.arg(path);
+        cmd.spawn()?;
+        Ok(())
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let target = if reveal_in_finder {
+            Path::new(path)
+                .parent()
+                .map(|p| p.to_string_lossy().to_string())
+                .unwrap_or_else(|| path.to_string())
+        } else {
+            path.to_string()
+        };
+        if let Some(app_bin) = app {
+            if Command::new(app_bin.to_ascii_lowercase())
+                .arg(&target)
+                .spawn()
+                .is_ok()
+            {
+                return Ok(());
+            }
+        }
+        Command::new("xdg-open").arg(&target).spawn()?;
+        Ok(())
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let _ = (app, reveal_in_finder);
+        Command::new("cmd")
+            .args(["/C", "start", "", path])
+            .spawn()?;
+        Ok(())
+    }
+}
+
+fn open_url_native(url: &str) -> Result<()> {
+    #[cfg(target_os = "macos")]
+    {
+        Command::new("open").arg(url).spawn()?;
+        Ok(())
+    }
+    #[cfg(target_os = "linux")]
+    {
+        Command::new("xdg-open").arg(url).spawn()?;
+        Ok(())
+    }
+    #[cfg(target_os = "windows")]
+    {
+        Command::new("cmd").args(["/C", "start", "", url]).spawn()?;
+        Ok(())
+    }
+}
+
+fn copy_to_clipboard_native(text: &str) -> Result<()> {
+    #[cfg(target_os = "macos")]
+    {
+        use std::io::Write;
+        use std::process::Stdio;
+        let mut child = Command::new("pbcopy").stdin(Stdio::piped()).spawn()?;
+        if let Some(mut stdin) = child.stdin.take() {
+            stdin.write_all(text.as_bytes())?;
+        }
+        let _ = child.wait();
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = text;
+    }
+    Ok(())
+}
+
+fn launch_in_desktop_terminal(full_cmd: &str, preferred: &str) -> Result<bool> {
+    #[cfg(target_os = "macos")]
+    {
+        let pref = preferred.to_ascii_lowercase();
+        let choice = if pref == "auto" || pref.is_empty() {
+            detect_macos_terminal()
+        } else {
+            pref
+        };
+
+        let escaped_for_as = full_cmd.replace('\\', "\\\\").replace('"', "\\\"");
+
+        match choice.as_str() {
+            "iterm" | "iterm2" => {
+                let script = format!(
+                    r#"
+tell application "iTerm"
+    activate
+    if (count of windows) = 0 then
+        create window with default profile command "{cmd}"
+    else
+        tell current window
+            create tab with default profile command "{cmd}"
+        end tell
+    end if
+end tell
+"#,
+                    cmd = escaped_for_as
+                );
+                Command::new("osascript").args(["-e", &script]).spawn()?;
+                Ok(true)
+            }
+            "ghostty" => {
+                Command::new("open")
+                    .args(["-na", "Ghostty", "--args", "-e", "zsh", "-lc", full_cmd])
+                    .spawn()?;
+                Ok(true)
+            }
+            "wezterm" => {
+                Command::new("wezterm")
+                    .args(["start", "--", "zsh", "-lc", full_cmd])
+                    .spawn()?;
+                Ok(true)
+            }
+            "kitty" => {
+                Command::new("kitty")
+                    .args(["zsh", "-lc", full_cmd])
+                    .spawn()?;
+                Ok(true)
+            }
+            _ => {
+                let script = format!(
+                    "tell application \"Terminal\" to do script \"{}\"\ntell application \"Terminal\" to activate",
+                    escaped_for_as
+                );
+                Command::new("osascript").args(["-e", &script]).spawn()?;
+                Ok(true)
+            }
+        }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let _ = preferred;
+        for (term, args) in [
+            ("x-terminal-emulator", vec!["-e", "sh", "-lc", full_cmd]),
+            ("gnome-terminal", vec!["--", "sh", "-lc", full_cmd]),
+            ("kitty", vec!["sh", "-lc", full_cmd]),
+        ] {
+            if Command::new(term).args(&args).spawn().is_ok() {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let _ = preferred;
+        Command::new("cmd")
+            .args(["/C", "start", "cmd", "/K", full_cmd])
+            .spawn()?;
+        Ok(true)
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn detect_macos_terminal() -> String {
+    for (app, id) in [
+        ("/Applications/iTerm.app", "iterm"),
+        ("/Applications/Ghostty.app", "ghostty"),
+        ("/Applications/WezTerm.app", "wezterm"),
+        ("/Applications/kitty.app", "kitty"),
+    ] {
+        if Path::new(app).exists() {
+            return id.to_string();
+        }
+    }
+    "terminal".to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_format_shell_command_escaping() {
+        let cmd = format_shell_command(
+            "codex",
+            &["resume".into(), "demo-thread-0001".into()],
+            Some("/Users/dev/my project/repo"),
+        );
+        assert_eq!(
+            cmd,
+            "cd '/Users/dev/my project/repo' && codex resume demo-thread-0001"
+        );
+    }
+
+    #[test]
+    fn test_dry_run_outcome() {
+        let spec = ActionSpec::ShellCommand {
+            program: "opencode".into(),
+            args: vec!["-s".into(), "sess-123".into()],
+            cwd: Some("/tmp".into()),
+            display: "opencode -s sess-123".into(),
+        };
+        let out = execute_action(&spec, &LaunchMode::DryRun).unwrap();
+        assert!(!out.executed);
+        assert_eq!(
+            out.command_line.as_deref(),
+            Some("cd /tmp && opencode -s sess-123")
+        );
+    }
+}

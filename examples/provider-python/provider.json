@@ -1,0 +1,9 @@
+{
+  "protocol_version": "1.0",
+  "id": "claude-code",
+  "display_name": "Claude Code (External Plugin Example)",
+  "version": "0.1.0",
+  "command": ["python3", "./adapter.py"],
+  "surfaces": ["cli"],
+  "capabilities": ["archived_sessions", "resume"]
+}

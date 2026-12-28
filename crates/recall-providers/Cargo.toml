@@ -1,0 +1,19 @@
+[package]
+name = "recall-providers"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+chrono.workspace = true
+dirs.workspace = true
+glob.workspace = true
+recall-core.workspace = true
+recall-protocol.workspace = true
+rusqlite.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+urlencoding.workspace = true
+zstd.workspace = true
