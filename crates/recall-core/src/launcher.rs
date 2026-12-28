@@ -1,9 +1,7 @@
 use anyhow::{anyhow, Result};
 use recall_protocol::ActionSpec;
 use serde::{Deserialize, Serialize};
-#[cfg(any(target_os = "macos", target_os = "linux"))]
-use std::path::Path;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 #[derive(Debug, Clone)]
@@ -91,12 +89,14 @@ pub fn execute_action(spec: &ActionSpec, mode: &LaunchMode) -> Result<LaunchOutc
                     })
                 }
                 LaunchMode::InNewTerminal { preferred_terminal } => {
-                    let launched = launch_in_desktop_terminal(&full_cmd, preferred_terminal)?;
+                    let effective_cwd = cwd.as_deref().filter(|d| Path::new(d).is_dir());
+                    let launch_cmd = format_shell_command(program, args, effective_cwd);
+                    let launched = launch_in_desktop_terminal(&launch_cmd, preferred_terminal)?;
                     Ok(LaunchOutcome {
                         executed: launched,
                         display: display.clone(),
-                        command_line: Some(full_cmd.clone()),
-                        copied_text: Some(full_cmd),
+                        command_line: Some(launch_cmd.clone()),
+                        copied_text: Some(launch_cmd),
                     })
                 }
             }
@@ -258,53 +258,107 @@ fn launch_in_desktop_terminal(full_cmd: &str, preferred: &str) -> Result<bool> {
             pref
         };
 
-        let escaped_for_as = full_cmd.replace('\\', "\\\\").replace('"', "\\\"");
+        let escaped_for_as = escape_applescript_string(full_cmd);
+        let interactive_cmd = format!("{}; exec ${{SHELL:-/bin/zsh}} -il", full_cmd);
 
         match choice.as_str() {
             "iterm" | "iterm2" => {
+                // Use `write text` into a normal login shell session instead of `command "..."`,
+                // because iTerm2 runs `command` via execvp directly (which breaks shell builtins
+                // like `cd ... && ...` and skips ~/.zshrc PATH entries like nvm / ~/.local/bin).
                 let script = format!(
                     r#"
 tell application "iTerm"
     activate
     if (count of windows) = 0 then
-        create window with default profile command "{cmd}"
+        set newWin to (create window with default profile)
+        tell current session of newWin
+            write text "{cmd}"
+        end tell
     else
         tell current window
-            create tab with default profile command "{cmd}"
+            set newTab to (create tab with default profile)
+            tell current session of newTab
+                write text "{cmd}"
+            end tell
         end tell
     end if
 end tell
 "#,
                     cmd = escaped_for_as
                 );
-                Command::new("osascript").args(["-e", &script]).spawn()?;
-                Ok(true)
+                if run_osascript(&script) {
+                    return Ok(true);
+                }
+                // Fallback when macOS Automation permission is not granted for Recall -> iTerm:
+                // open an executable `.command` file directly in iTerm (requires no Apple Events).
+                launch_macos_command_file(full_cmd, Some("iTerm"))
             }
             "ghostty" => {
-                Command::new("open")
-                    .args(["-na", "Ghostty", "--args", "-e", "zsh", "-lc", full_cmd])
-                    .spawn()?;
-                Ok(true)
+                let status = Command::new("open")
+                    .args([
+                        "-na",
+                        "Ghostty",
+                        "--args",
+                        "-e",
+                        "/bin/zsh",
+                        "-lic",
+                        &interactive_cmd,
+                    ])
+                    .status()?;
+                if status.success() {
+                    Ok(true)
+                } else {
+                    launch_macos_command_file(full_cmd, Some("Ghostty"))
+                }
             }
             "wezterm" => {
-                Command::new("wezterm")
-                    .args(["start", "--", "zsh", "-lc", full_cmd])
-                    .spawn()?;
-                Ok(true)
+                let bin = resolve_macos_bin(
+                    "wezterm",
+                    &[
+                        "/Applications/WezTerm.app/Contents/MacOS/wezterm",
+                        "/opt/homebrew/bin/wezterm",
+                        "/usr/local/bin/wezterm",
+                    ],
+                );
+                if Command::new(&bin)
+                    .args(["start", "--", "/bin/zsh", "-lic", &interactive_cmd])
+                    .spawn()
+                    .is_ok()
+                {
+                    Ok(true)
+                } else {
+                    launch_macos_command_file(full_cmd, Some("WezTerm"))
+                }
             }
             "kitty" => {
-                Command::new("kitty")
-                    .args(["zsh", "-lc", full_cmd])
-                    .spawn()?;
-                Ok(true)
+                let bin = resolve_macos_bin(
+                    "kitty",
+                    &[
+                        "/Applications/kitty.app/Contents/MacOS/kitty",
+                        "/opt/homebrew/bin/kitty",
+                        "/usr/local/bin/kitty",
+                    ],
+                );
+                if Command::new(&bin)
+                    .args(["/bin/zsh", "-lic", &interactive_cmd])
+                    .spawn()
+                    .is_ok()
+                {
+                    Ok(true)
+                } else {
+                    launch_macos_command_file(full_cmd, Some("kitty"))
+                }
             }
             _ => {
                 let script = format!(
-                    "tell application \"Terminal\" to do script \"{}\"\ntell application \"Terminal\" to activate",
+                    "tell application \"Terminal\"\n    activate\n    do script \"{}\"\nend tell",
                     escaped_for_as
                 );
-                Command::new("osascript").args(["-e", &script]).spawn()?;
-                Ok(true)
+                if run_osascript(&script) {
+                    return Ok(true);
+                }
+                launch_macos_command_file(full_cmd, Some("Terminal"))
             }
         }
     }
@@ -330,6 +384,61 @@ end tell
             .spawn()?;
         Ok(true)
     }
+}
+
+#[cfg(target_os = "macos")]
+fn escape_applescript_string(s: &str) -> String {
+    s.replace('\\', "\\\\").replace('"', "\\\"")
+}
+
+#[cfg(target_os = "macos")]
+fn run_osascript(script: &str) -> bool {
+    Command::new("/usr/bin/osascript")
+        .args(["-e", script])
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false)
+}
+
+#[cfg(target_os = "macos")]
+fn resolve_macos_bin(default_name: &str, candidates: &[&str]) -> String {
+    for c in candidates {
+        if Path::new(c).is_file() {
+            return (*c).to_string();
+        }
+    }
+    default_name.to_string()
+}
+
+/// Write a temporary executable `.command` wrapper that loads the user's interactive login shell
+/// (preserving nvm, Homebrew, ~/.local/bin) and open it in the target macOS terminal app.
+#[cfg(target_os = "macos")]
+fn launch_macos_command_file(full_cmd: &str, app_name: Option<&str>) -> Result<bool> {
+    use std::os::unix::fs::PermissionsExt;
+
+    let tmp_dir = crate::RecallConfig::data_dir().join("tmp");
+    std::fs::create_dir_all(&tmp_dir)?;
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let script_path = tmp_dir.join(format!("recall-launch-{}.command", ts));
+
+    let script_body = format!(
+        "#!/bin/zsh\nrm -f {}\n[ -f \"$HOME/.zprofile\" ] && source \"$HOME/.zprofile\" 2>/dev/null\n[ -f \"$HOME/.zshrc\" ] && source \"$HOME/.zshrc\" 2>/dev/null\n{}\nexec ${{SHELL:-/bin/zsh}} -il\n",
+        shell_escape(&script_path.to_string_lossy()),
+        full_cmd
+    );
+    std::fs::write(&script_path, script_body)?;
+    std::fs::set_permissions(&script_path, std::fs::Permissions::from_mode(0o700))?;
+
+    let mut cmd = Command::new("/usr/bin/open");
+    if let Some(app) = app_name {
+        cmd.args(["-a", app]);
+    }
+    cmd.arg(&script_path);
+    let status = cmd.status()?;
+    Ok(status.success())
 }
 
 #[cfg(target_os = "macos")]
