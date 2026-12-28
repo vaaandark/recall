@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Optional version label for manual dry-run build (e.g. v0.1.0)"
+        description: "Optional version label for manual dry-run build (e.g. v0.0.2)"
         required: false
         default: "dev"
 
@@ -64,14 +64,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-latest
-            target: aarch64-apple-darwin
-            archive: tar.gz
-            bin: recall
-          - os: macos-latest
-            target: x86_64-apple-darwin
-            archive: tar.gz
-            bin: recall
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
             archive: tar.gz
@@ -120,18 +112,10 @@ jobs:
           name: release-cli-${{ matrix.target }}
           path: dist/recall-*.${{ matrix.archive }}
 
-  build-desktop:
-    name: Build Desktop App (${{ matrix.target }})
+  build-macos:
+    name: Build macOS CLI & Desktop (arm64 + x64)
     needs: [prepare]
     runs-on: macos-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - target: aarch64-apple-darwin
-            arch_label: arm64
-          - target: x86_64-apple-darwin
-            arch_label: x64
     steps:
       - uses: actions/checkout@v4
 
@@ -142,46 +126,67 @@ jobs:
           cache: npm
           cache-dependency-path: apps/desktop/package-lock.json
 
-      - name: Install Rust toolchain
+      - name: Install Rust toolchain (arm64 + x64 targets)
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.target }}
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
 
-      - name: Cache Desktop Cargo dependencies
+      - name: Cache Cargo dependencies
         uses: Swatinem/rust-cache@v2
         with:
-          workspaces: "apps/desktop/src-tauri -> target"
-          key: desktop-${{ matrix.target }}
+          workspaces: |
+            . -> target
+            apps/desktop/src-tauri -> target
+          key: macos-all
 
-      - name: Install frontend dependencies & build Recall.app
+      - name: Build and package macOS CLI binaries (arm64 + x64)
+        run: |
+          VER="${{ needs.prepare.outputs.version }}"
+          mkdir -p dist
+          for TARGET in aarch64-apple-darwin x86_64-apple-darwin; do
+            cargo build --release --locked -p recall-cli --target "${TARGET}"
+            NAME="recall-v${VER}-${TARGET}"
+            mkdir -p "dist/${NAME}"
+            cp "target/${TARGET}/release/recall" README.md LICENSE "dist/${NAME}/"
+            tar -czf "dist/${NAME}.tar.gz" -C dist "${NAME}"
+          done
+
+      - name: Install frontend dependencies & build macOS Recall.app (arm64 + x64)
         working-directory: apps/desktop
         run: |
           npm ci
-          npx tauri build --target ${{ matrix.target }} --bundles app
+          npx tauri build --target aarch64-apple-darwin --bundles app
+          npx tauri build --target x86_64-apple-darwin --bundles app
 
-      - name: Package macOS .app.tar.gz and .dmg
+      - name: Package macOS .app.tar.gz and .dmg (arm64 + x64)
         run: |
           VER="${{ needs.prepare.outputs.version }}"
-          ARCH="${{ matrix.arch_label }}"
-          APP_DIR="apps/desktop/src-tauri/target/${{ matrix.target }}/release/bundle/macos"
-          mkdir -p dist/dmg-root
-          cp -R "${APP_DIR}/Recall.app" dist/dmg-root/
-          ln -s /Applications dist/dmg-root/Applications
-          tar -czf "dist/Recall-v${VER}-macos-${ARCH}.app.tar.gz" -C "${APP_DIR}" Recall.app
-          hdiutil create -volname "Recall ${VER}" -srcfolder dist/dmg-root -ov -format UDZO "dist/Recall-v${VER}-macos-${ARCH}.dmg"
+          for PAIR in "aarch64-apple-darwin:arm64" "x86_64-apple-darwin:x64"; do
+            TARGET="${PAIR%%:*}"
+            ARCH="${PAIR##*:}"
+            APP_DIR="apps/desktop/src-tauri/target/${TARGET}/release/bundle/macos"
+            STAGE="dist/dmg-root-${ARCH}"
+            rm -rf "${STAGE}"
+            mkdir -p "${STAGE}"
+            cp -R "${APP_DIR}/Recall.app" "${STAGE}/"
+            ln -s /Applications "${STAGE}/Applications"
+            tar -czf "dist/Recall-v${VER}-macos-${ARCH}.app.tar.gz" -C "${APP_DIR}" Recall.app
+            hdiutil create -volname "Recall ${VER}" -srcfolder "${STAGE}" -ov -format UDZO "dist/Recall-v${VER}-macos-${ARCH}.dmg"
+          done
 
-      - name: Upload Desktop release assets
+      - name: Upload macOS release assets
         uses: actions/upload-artifact@v4
         with:
-          name: release-desktop-macos-${{ matrix.arch_label }}
+          name: release-macos-all
           path: |
+            dist/recall-*.tar.gz
             dist/Recall-*.dmg
             dist/Recall-*.app.tar.gz
 
   publish:
     name: Publish GitHub Release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [prepare, build-cli, build-desktop]
+    needs: [prepare, build-cli, build-macos]
     runs-on: ubuntu-latest
     steps:
       - name: Download all release assets
