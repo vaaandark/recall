@@ -13,14 +13,23 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
 
+permissions:
+  contents: read
+
 jobs:
   rust-workspace:
-    name: Rust (${{ matrix.os }})
+    name: Rust & CLI Artifact (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        include:
+          - os: ubuntu-latest
+            artifact_name: recall-cli-linux-x86_64
+            archive_ext: tar.gz
+          - os: macos-latest
+            artifact_name: recall-cli-macos-arm64
+            archive_ext: tar.gz
     steps:
       - uses: actions/checkout@v4
 
@@ -44,8 +53,21 @@ jobs:
       - name: Build release CLI
         run: cargo build --release -p recall-cli
 
+      - name: Package CLI artifact
+        run: |
+          mkdir -p dist/pkg
+          cp target/release/recall README.md LICENSE dist/pkg/
+          tar -czf "dist/${{ matrix.artifact_name }}.${{ matrix.archive_ext }}" -C dist/pkg .
+
+      - name: Upload CLI artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact_name }}
+          path: dist/${{ matrix.artifact_name }}.${{ matrix.archive_ext }}
+          retention-days: 7
+
   desktop-app:
-    name: Desktop App (macOS Tauri v2)
+    name: Desktop App Artifact (macOS Tauri v2)
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -73,9 +95,24 @@ jobs:
           npm ci
           npm run build
 
-      - name: Check Desktop Rust Backend (fmt + clippy + check)
+      - name: Lint Desktop Rust Backend
         working-directory: apps/desktop/src-tauri
         run: |
           cargo fmt --all -- --check
           cargo clippy --all-targets -- -D warnings
-          cargo check
+
+      - name: Bundle macOS Recall.app
+        working-directory: apps/desktop
+        run: npx tauri build --bundles app
+
+      - name: Package Desktop artifact
+        run: |
+          mkdir -p dist
+          tar -czf dist/Recall-macos-arm64.app.tar.gz -C apps/desktop/src-tauri/target/release/bundle/macos Recall.app
+
+      - name: Upload Desktop artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: recall-desktop-macos-arm64
+          path: dist/Recall-macos-arm64.app.tar.gz
+          retention-days: 7

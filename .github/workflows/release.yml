@@ -5,13 +5,60 @@ on:
     tags:
       - "v*"
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "Optional version label for manual dry-run build (e.g. v0.1.0)"
+        required: false
+        default: "dev"
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
 
 permissions:
   contents: write
 
 jobs:
+  prepare:
+    name: Validate Release Metadata
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      is_prerelease: ${{ steps.meta.outputs.is_prerelease }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve version and validate tag
+        id: meta
+        run: |
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            TAG="${GITHUB_REF_NAME}"
+            VERSION="${TAG#v}"
+            CARGO_VER=$(grep -m1 '^version = ' Cargo.toml | sed 's/version = "\(.*\)"/\1/')
+            BASE_VER="${VERSION%%-*}"
+            if [[ "$BASE_VER" != "$CARGO_VER" ]]; then
+              echo "::error::Tag version ($BASE_VER) does not match Cargo.toml workspace version ($CARGO_VER)"
+              exit 1
+            fi
+          else
+            VERSION="${{ inputs.tag }}"
+          fi
+
+          if [[ "$VERSION" == *-* ]]; then
+            IS_PRE="true"
+          else
+            IS_PRE="false"
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "is_prerelease=$IS_PRE" >> "$GITHUB_OUTPUT"
+          echo "Resolved release version: $VERSION (prerelease=$IS_PRE)"
+
   build-cli:
     name: Build CLI (${{ matrix.target }})
+    needs: [prepare]
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -19,35 +66,141 @@ jobs:
         include:
           - os: macos-latest
             target: aarch64-apple-darwin
+            archive: tar.gz
+            bin: recall
+          - os: macos-latest
+            target: x86_64-apple-darwin
+            archive: tar.gz
+            bin: recall
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
+            archive: tar.gz
+            bin: recall
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            archive: zip
+            bin: recall.exe
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
-      - uses: Swatinem/rust-cache@v2
-      - name: Build recall CLI
-        run: cargo build --release -p recall-cli --target ${{ matrix.target }}
-      - name: Package CLI archive
-        run: |
-          mkdir -p dist
-          tar -czf dist/recall-${{ matrix.target }}.tar.gz -C target/${{ matrix.target }}/release recall
-      - uses: actions/upload-artifact@v4
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
         with:
-          name: recall-cli-${{ matrix.target }}
-          path: dist/recall-*.tar.gz
+          key: cli-${{ matrix.target }}
+
+      - name: Build release binary
+        run: cargo build --release --locked -p recall-cli --target ${{ matrix.target }}
+
+      - name: Package CLI archive (Unix)
+        if: matrix.archive == 'tar.gz'
+        shell: bash
+        run: |
+          NAME="recall-v${{ needs.prepare.outputs.version }}-${{ matrix.target }}"
+          mkdir -p "dist/${NAME}"
+          cp "target/${{ matrix.target }}/release/${{ matrix.bin }}" README.md LICENSE "dist/${NAME}/"
+          tar -czf "dist/${NAME}.tar.gz" -C dist "${NAME}"
+
+      - name: Package CLI archive (Windows)
+        if: matrix.archive == 'zip'
+        shell: pwsh
+        run: |
+          $Name = "recall-v${{ needs.prepare.outputs.version }}-${{ matrix.target }}"
+          New-Item -ItemType Directory -Force -Path "dist/$Name" | Out-Null
+          Copy-Item "target/${{ matrix.target }}/release/${{ matrix.bin }}", "README.md", "LICENSE" "dist/$Name/"
+          Compress-Archive -Path "dist/$Name" -DestinationPath "dist/$Name.zip"
+
+      - name: Upload CLI release asset
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-cli-${{ matrix.target }}
+          path: dist/recall-*.${{ matrix.archive }}
+
+  build-desktop:
+    name: Build Desktop App (${{ matrix.target }})
+    needs: [prepare]
+    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: aarch64-apple-darwin
+            arch_label: arm64
+          - target: x86_64-apple-darwin
+            arch_label: x64
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Cache Desktop Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "apps/desktop/src-tauri -> target"
+          key: desktop-${{ matrix.target }}
+
+      - name: Install frontend dependencies & build Recall.app
+        working-directory: apps/desktop
+        run: |
+          npm ci
+          npx tauri build --target ${{ matrix.target }} --bundles app
+
+      - name: Package macOS .app.tar.gz and .dmg
+        run: |
+          VER="${{ needs.prepare.outputs.version }}"
+          ARCH="${{ matrix.arch_label }}"
+          APP_DIR="apps/desktop/src-tauri/target/${{ matrix.target }}/release/bundle/macos"
+          mkdir -p dist/dmg-root
+          cp -R "${APP_DIR}/Recall.app" dist/dmg-root/
+          ln -s /Applications dist/dmg-root/Applications
+          tar -czf "dist/Recall-v${VER}-macos-${ARCH}.app.tar.gz" -C "${APP_DIR}" Recall.app
+          hdiutil create -volname "Recall ${VER}" -srcfolder dist/dmg-root -ov -format UDZO "dist/Recall-v${VER}-macos-${ARCH}.dmg"
+
+      - name: Upload Desktop release assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-desktop-macos-${{ matrix.arch_label }}
+          path: |
+            dist/Recall-*.dmg
+            dist/Recall-*.app.tar.gz
 
   publish:
+    name: Publish GitHub Release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [build-cli]
+    needs: [prepare, build-cli, build-desktop]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - name: Download all release assets
+        uses: actions/download-artifact@v4
         with:
-          path: artifacts
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt
+        working-directory: release-assets
+        run: |
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          files: artifacts/**/*
+          draft: false
+          prerelease: ${{ needs.prepare.outputs.is_prerelease == 'true' }}
           generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: release-assets/*

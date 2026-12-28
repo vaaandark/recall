@@ -114,7 +114,9 @@
 
 ## Quick Start
 
-### 1. Build & Install the CLI
+### 1. Install (Prebuilt Release or From Source)
+
+Download prebuilt CLI tarballs (macOS arm64/x64, Linux x64, Windows x64) or the macOS `Recall.dmg` desktop app directly from [GitHub Releases](https://github.com/vaaandark/recall/releases), or build from source:
 
 ```bash
 git clone https://github.com/vaaandark/recall.git

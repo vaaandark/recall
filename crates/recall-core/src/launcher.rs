@@ -1,7 +1,9 @@
 use anyhow::{anyhow, Result};
 use recall_protocol::ActionSpec;
 use serde::{Deserialize, Serialize};
-use std::path::{Path, PathBuf};
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+use std::path::Path;
+use std::path::PathBuf;
 use std::process::Command;
 
 #[derive(Debug, Clone)]
