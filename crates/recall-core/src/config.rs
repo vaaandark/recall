@@ -35,7 +35,7 @@ fn default_model() -> String {
 }
 
 fn default_max_steps() -> usize {
-    4
+    6
 }
 
 fn default_true() -> bool {

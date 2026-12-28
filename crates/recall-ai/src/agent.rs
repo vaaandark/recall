@@ -98,10 +98,11 @@ Current time: {now_str}.
 {scope_hint}
 
 Workflow:
-1. Translate the user's question into 1-3 focused search queries (include both Chinese & English technical terms or code identifiers when helpful) and call `search_sessions`.
-2. Inspect candidate snippets. When a session looks relevant, call `read_session_turns` to verify the exact conclusion, error root cause, commands, or code changes before answering.
-3. Synthesize a concise, well-structured answer in the user's language. Always cite concrete sessions inline like `[provider · title · Turn #N]` (mentioning `archived` if archived).
-4. Never fabricate session details. If nothing relevant is found after 2-3 searches, state clearly what you searched and that no matching session was found."#
+1. Call `search_sessions` with 2-3 SHORT, focused queries (1-2 keywords per query; put synonyms in SEPARATE array items, never combine English+Chinese synonyms in a single string).
+2. Inspect candidate snippets and `matched_turn_start`/`matched_turn_end`. When a session is relevant, call `read_session_turns` centered near `matched_turn_start` (e.g. `start_turn = matched_turn_start - 2`, `end_turn = matched_turn_end + 4`) rather than starting from turn 1 on long sessions.
+3. Keep tool usage efficient (typically 1 search + 1-2 targeted reads), then write a concise, well-structured answer in the user's language.
+4. Cite concrete sessions inline like `[provider · title · Turn #N]` (mention `archived` if archived).
+5. Never fabricate details and never output raw XML/DSML tool markup."#
         );
 
         let tools = json!([
@@ -109,14 +110,14 @@ Workflow:
                 "type": "function",
                 "function": {
                     "name": "search_sessions",
-                    "description": "Search local coding agent sessions (including archived) via fast FTS5 + fuzzy matching. Call with multiple keyword variants when helpful.",
+                    "description": "Search local coding agent sessions (including archived) via fast FTS5 + fuzzy matching. Put each synonym or keyword phrase as a SEPARATE short item in `queries`.",
                     "parameters": {
                         "type": "object",
                         "properties": {
                             "queries": {
                                 "type": "array",
                                 "items": { "type": "string" },
-                                "description": "1 to 3 focused keyword queries (e.g. ['redis timeout', 'connection pool', 'MaxIdleConns'])"
+                                "description": "1 to 3 SHORT queries (1-2 words each; put synonyms in separate items, e.g. ['redis timeout', 'MaxIdleConns', 'connection pool'])"
                             },
                             "providers": {
                                 "type": "array",
@@ -149,7 +150,7 @@ Workflow:
                 "type": "function",
                 "function": {
                     "name": "read_session_turns",
-                    "description": "Read exact conversation turns from a specific session UID to verify conclusions, code, or commands.",
+                    "description": "Read exact conversation turns from a specific session UID. Pass `start_turn` near `matched_turn_start` from search_sessions to jump straight to the relevant discussion.",
                     "parameters": {
                         "type": "object",
                         "properties": {
@@ -159,7 +160,7 @@ Workflow:
                             },
                             "start_turn": {
                                 "type": "integer",
-                                "description": "1-based starting turn index (default 1)"
+                                "description": "1-based starting turn index (center near matched_turn_start)"
                             },
                             "end_turn": {
                                 "type": "integer",
@@ -177,7 +178,8 @@ Workflow:
             json!({ "role": "user", "content": opts.question }),
         ];
 
-        let mut cited_map: BTreeMap<String, Citation> = BTreeMap::new();
+        let mut candidate_map: BTreeMap<String, Citation> = BTreeMap::new();
+        let mut read_uids: Vec<String> = Vec::new();
 
         on_event(AskEvent::Status {
             message: format!("Planning search with {}...", model),
@@ -185,20 +187,35 @@ Workflow:
 
         for step in 0..max_steps {
             let steps_taken = step + 1;
-            let allow_tools = step + 1 < max_steps;
+            let is_final_step = step + 1 >= max_steps;
+
+            if is_final_step {
+                messages.push(json!({
+                    "role": "user",
+                    "content": "You have reached the tool-call limit. Do not call any more tools. Provide your final grounded answer now based on the sessions retrieved so far, with concise citations."
+                }));
+            }
+
             let mut body = json!({
                 "model": model,
                 "messages": messages,
-                "temperature": 0.2
+                "temperature": 0.2,
+                "tools": tools.clone(),
+                "tool_choice": if is_final_step { json!("none") } else { json!("auto") }
             });
-            if allow_tools {
-                body["tools"] = tools.clone();
-                body["tool_choice"] = json!("auto");
-            }
 
-            let resp = self
-                .call_chat_completions(&api_base, &api_key, &body)
-                .await?;
+            let resp = match self.call_chat_completions(&api_base, &api_key, &body).await {
+                Ok(r) => r,
+                Err(_) if is_final_step => {
+                    if let Some(m) = body.as_object_mut() {
+                        m.remove("tools");
+                        m.remove("tool_choice");
+                    }
+                    self.call_chat_completions(&api_base, &api_key, &body)
+                        .await?
+                }
+                Err(e) => return Err(e),
+            };
 
             let choice = resp
                 .get("choices")
@@ -206,22 +223,38 @@ Workflow:
                 .and_then(|c| c.get("message"))
                 .ok_or_else(|| anyhow!("unexpected LLM response: {}", resp))?;
 
-            let tool_calls = choice
-                .get("tool_calls")
-                .and_then(|t| t.as_array())
-                .cloned()
-                .unwrap_or_default();
+            let tool_calls = if is_final_step {
+                Vec::new()
+            } else {
+                choice
+                    .get("tool_calls")
+                    .and_then(|t| t.as_array())
+                    .cloned()
+                    .unwrap_or_default()
+            };
 
             if tool_calls.is_empty() {
-                let answer = choice
+                let raw_answer = choice
                     .get("content")
                     .and_then(|c| c.as_str())
                     .unwrap_or("")
                     .trim()
                     .to_string();
+
+                let answer = if contains_leaked_tool_markup(&raw_answer) && !is_final_step {
+                    messages.push(json!({
+                        "role": "user",
+                        "content": "Please provide only the final user-facing summary in plain Markdown without any tool-call tags."
+                    }));
+                    continue;
+                } else {
+                    strip_leaked_tool_markup(&raw_answer)
+                };
+
+                let citations = select_relevant_citations(&answer, &read_uids, &candidate_map);
                 let response = AskResponse {
                     answer,
-                    citations: cited_map.into_values().collect(),
+                    citations,
                     steps_taken,
                     model,
                 };
@@ -268,15 +301,23 @@ Workflow:
                             name: "search_sessions".to_string(),
                             summary,
                         });
-                        self.exec_search_sessions(db_path, opts, &args, &mut cited_map)?
+                        self.exec_search_sessions(db_path, opts, &args, &mut candidate_map)?
                     }
                     "read_session_turns" => {
                         let uid = args.get("uid").and_then(|v| v.as_str()).unwrap_or("");
+                        let start = args.get("start_turn").and_then(|v| v.as_u64()).unwrap_or(1);
+                        let end = args
+                            .get("end_turn")
+                            .and_then(|v| v.as_u64())
+                            .unwrap_or(start + 8);
                         on_event(AskEvent::ToolCall {
                             name: "read_session_turns".to_string(),
-                            summary: uid.to_string(),
+                            summary: format!("{} (turns {}..{})", uid, start, end),
                         });
-                        self.exec_read_turns(db_path, registry, &args, &mut cited_map)?
+                        if !uid.is_empty() && !read_uids.iter().any(|u| u == uid) {
+                            read_uids.push(uid.to_string());
+                        }
+                        self.exec_read_turns(db_path, registry, &args, &mut candidate_map)?
                     }
                     other => json!({ "error": format!("unknown tool {}", other) }).to_string(),
                 };
@@ -301,25 +342,42 @@ Workflow:
         body: &Value,
     ) -> Result<Value> {
         let url = format!("{}/chat/completions", api_base.trim_end_matches('/'));
-        let mut req = self
-            .http
-            .post(&url)
-            .bearer_auth(api_key)
-            .header("Content-Type", "application/json");
-        for (k, v) in &self.config.llm.extra_headers {
-            req = req.header(k, v);
+        let mut last_err = None;
+        for attempt in 0..2 {
+            let mut req = self
+                .http
+                .post(&url)
+                .bearer_auth(api_key)
+                .header("Content-Type", "application/json");
+            for (k, v) in &self.config.llm.extra_headers {
+                req = req.header(k, v);
+            }
+            match req.json(body).send().await {
+                Ok(resp) => {
+                    let status = resp.status();
+                    match resp.text().await {
+                        Ok(text) => {
+                            if !status.is_success() {
+                                return Err(anyhow!("LLM API error ({}): {}", status, text));
+                            }
+                            return serde_json::from_str(&text)
+                                .with_context(|| format!("parse LLM response: {}", text));
+                        }
+                        Err(e) if attempt == 0 => {
+                            last_err = Some(anyhow!("read response body: {}", e));
+                            continue;
+                        }
+                        Err(e) => return Err(e.into()),
+                    }
+                }
+                Err(e) if attempt == 0 => {
+                    last_err = Some(anyhow!("POST {}: {}", url, e));
+                    continue;
+                }
+                Err(e) => return Err(e).with_context(|| format!("POST {}", url)),
+            }
         }
-        let resp = req
-            .json(body)
-            .send()
-            .await
-            .with_context(|| format!("POST {}", url))?;
-        let status = resp.status();
-        let text = resp.text().await?;
-        if !status.is_success() {
-            return Err(anyhow!("LLM API error ({}): {}", status, text));
-        }
-        serde_json::from_str(&text).with_context(|| format!("parse LLM response: {}", text))
+        Err(last_err.unwrap_or_else(|| anyhow!("POST {} failed", url)))
     }
 
     fn exec_search_sessions(
@@ -449,7 +507,8 @@ Workflow:
                 "updated_at": chrono::DateTime::from_timestamp_millis(hit.session.updated_at_ms)
                     .map(|dt| dt.format("%Y-%m-%d %H:%M").to_string())
                     .unwrap_or_default(),
-                "matched_turns": format!("{}-{}", hit.matched_turn_start, hit.matched_turn_end),
+                "matched_turn_start": hit.matched_turn_start,
+                "matched_turn_end": hit.matched_turn_end,
                 "total_turns": hit.session.turn_count,
                 "snippet": snippet
             }));
@@ -564,4 +623,114 @@ fn build_scope_hint(opts: &AskOptions) -> String {
         parts.push(format!("Restrict workspace containing: {}", ws));
     }
     parts.join("\n")
+}
+
+fn contains_leaked_tool_markup(text: &str) -> bool {
+    text.contains("DSML") || text.contains("<tool_call>") || text.contains("</invoke>")
+}
+
+fn strip_leaked_tool_markup(text: &str) -> String {
+    for marker in [
+        "<\u{ff5c}DSML",
+        "<\u{ff5c}\u{ff5c}DSML",
+        "<|DSML",
+        "<tool_call>",
+    ] {
+        if let Some(idx) = text.find(marker) {
+            return text[..idx].trim().to_string();
+        }
+    }
+    text.to_string()
+}
+
+fn select_relevant_citations(
+    answer: &str,
+    read_uids: &[String],
+    candidates: &BTreeMap<String, Citation>,
+) -> Vec<Citation> {
+    let mut selected = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+
+    for uid in read_uids {
+        if let Some(c) = candidates.get(uid) {
+            if seen.insert(c.uid.clone()) {
+                selected.push(c.clone());
+            }
+        }
+    }
+
+    let answer_lower = answer.to_ascii_lowercase();
+    for c in candidates.values() {
+        if seen.contains(&c.uid) {
+            continue;
+        }
+        let title_hit = !c.title.is_empty()
+            && c.title.chars().count() >= 4
+            && answer_lower.contains(&c.title.to_ascii_lowercase());
+        let uid_hit = answer_lower.contains(&c.uid.to_ascii_lowercase());
+        if title_hit || uid_hit {
+            seen.insert(c.uid.clone());
+            selected.push(c.clone());
+        }
+    }
+
+    if selected.is_empty() {
+        selected.extend(candidates.values().take(5).cloned());
+    }
+    selected.truncate(8);
+    selected
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_citation(uid: &str, title: &str) -> Citation {
+        Citation {
+            uid: uid.to_string(),
+            provider_id: "codex".to_string(),
+            client_surface: "cli".to_string(),
+            is_archived: false,
+            title: title.to_string(),
+            workspace_path: "/workspace/demo".to_string(),
+            turn_start: 1,
+            turn_end: 3,
+            snippet: "sample snippet".to_string(),
+        }
+    }
+
+    #[test]
+    fn strips_deepseek_dsml_and_tool_call_markup() {
+        let leaked = "Found the root cause.\n\n<\u{ff5c}DSML\u{ff5c}function_calls><\u{ff5c}DSML\u{ff5c}invoke name=\"read_session_turns\">";
+        assert!(contains_leaked_tool_markup(leaked));
+        assert_eq!(strip_leaked_tool_markup(leaked), "Found the root cause.");
+
+        let xml_leaked = "Summary text.<tool_call>{\"name\":\"search_sessions\"}</tool_call>";
+        assert!(contains_leaked_tool_markup(xml_leaked));
+        assert_eq!(strip_leaked_tool_markup(xml_leaked), "Summary text.");
+    }
+
+    #[test]
+    fn selects_read_and_mentioned_citations_first() {
+        let mut candidates = BTreeMap::new();
+        candidates.insert(
+            "codex:1".to_string(),
+            sample_citation("codex:1", "Unrelated session"),
+        );
+        candidates.insert(
+            "codex:2".to_string(),
+            sample_citation("codex:2", "Fix Redis Pool Timeout"),
+        );
+        candidates.insert(
+            "cursor:3".to_string(),
+            sample_citation("cursor:3", "OAuth Token Refresh"),
+        );
+
+        let read_uids = vec!["cursor:3".to_string()];
+        let answer = "We solved it in [codex · Fix Redis Pool Timeout · Turn #2].";
+        let selected = select_relevant_citations(answer, &read_uids, &candidates);
+
+        let uids: Vec<&str> = selected.iter().map(|c| c.uid.as_str()).collect();
+        assert_eq!(uids, vec!["cursor:3", "codex:2"]);
+    }
 }
