@@ -1,227 +1,282 @@
 <div align="center">
 
-# Recall
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/hero-light.svg" />
+  <img alt="Recall — Unified AI Session Search and Jump" src="docs/assets/hero-dark.svg" width="100%" />
+</picture>
 
-**Spotlight-style search, cloud AI Q&A, and instant session jump across every AI coding tool on your machine.**
+<br />
 
-[![CI](https://github.com/vaaandark/recall/actions/workflows/ci.yml/badge.svg)](https://github.com/vaaandark/recall/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Built with Rust](https://img.shields.io/badge/Built%20with-Rust-orange.svg)](https://www.rust-lang.org/)
-[![Tauri v2](https://img.shields.io/badge/GUI-Tauri%20v2-24C8DB.svg)](https://v2.tauri.app/)
-[![Zero Local Models](https://img.shields.io/badge/Local%20Models-0%20MB-brightgreen.svg)](#how-ai-search-works-zero-local-models)
+[![CI](https://img.shields.io/github/actions/workflow/status/vaaandark/recall/ci.yml?branch=main&style=for-the-badge&logo=githubactions&logoColor=white&label=CI)](https://github.com/vaaandark/recall/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-6366f1?style=for-the-badge)](LICENSE)
+[![Rust](https://img.shields.io/badge/Rust-1.85+-f97316?style=for-the-badge&logo=rust&logoColor=white)](https://www.rust-lang.org/)
+[![Tauri v2](https://img.shields.io/badge/Tauri-v2-24C8DB?style=for-the-badge&logo=tauri&logoColor=white)](https://v2.tauri.app/)
+[![Local Models](https://img.shields.io/badge/Local_Models-0_MB-10b981?style=for-the-badge)](#zero-local-model-ai-search)
 
-Search **Cursor**, **Codex**, **Antigravity** (all 3 with their CLIs), **OpenCode**, and any custom IDE/CLI — including **archived sessions** and **subagents** — from a global-hotkey popup, terminal CLI, or MCP server.
-
-[Quick Start](#-quick-start) · [Spotlight GUI](#-global-hotkey-gui) · [Query DSL](#-search-dsl--filters) · [Jump & Resume](#-jump--resume-into-any-session) · [Provider Protocol](docs/PROVIDER_PROTOCOL.md) · [Architecture](docs/ARCHITECTURE.md)
+<p>
+  <a href="#quick-start"><strong>Quick Start</strong></a> &nbsp;·&nbsp;
+  <a href="#spotlight-popup-gui"><strong>Spotlight GUI</strong></a> &nbsp;·&nbsp;
+  <a href="#jump--resume-matrix"><strong>Jump &amp; Resume</strong></a> &nbsp;·&nbsp;
+  <a href="#search-dsl"><strong>Query DSL</strong></a> &nbsp;·&nbsp;
+  <a href="docs/PROVIDER_PROTOCOL.md"><strong>Provider Protocol</strong></a> &nbsp;·&nbsp;
+  <a href="docs/ARCHITECTURE.md"><strong>Architecture</strong></a>
+</p>
 
 </div>
 
----
+<br />
+
+<div align="center">
+  <img src="docs/assets/spotlight-preview.svg" alt="Recall Global-Hotkey Spotlight Popup Preview" width="96%" />
+  <br />
+  <sub>Press <kbd>⌥</kbd> + <kbd>Space</kbd> anywhere to search active &amp; archived sessions, ask cloud AI with citations, and jump straight back into your IDE or CLI.</sub>
+</div>
+
+<br />
 
 ## Why Recall?
 
-Modern engineers constantly switch between AI coding surfaces — Cursor IDE for interactive edits, `codex` or `agy` CLI for deep debugging, OpenCode in the terminal — and archive dozens of threads every week. When you hit a bug you already solved two weeks ago:
-
-- **Your history is fragmented** across proprietary SQLite stores, Zstd-compressed rollouts, protobuf annotations, and per-project JSONL transcripts.
-- **Keyword search alone isn't enough** when you only remember the symptom (*"that archived session where we fixed the connection pool timeout"*), not the exact file name.
-- **Local LLMs and vector indexes are too heavy**, eating gigabytes of disk and taking 20+ minutes to embed thousands of transcripts.
-
-**Recall** solves all three with a **tiny, zero-local-model Rust engine**:
-- **Instant offline search (`<20 ms`)** via SQLite FTS5 with CJK bigram + `CamelCase`/`snake_case` code tokenization and fuzzy fallback.
-- **Cloud AI Agentic Search** via any OpenAI-compatible API — the model dynamically expands queries, searches your local index, drills into specific turns, and answers with clickable session citations (**0 MB of local model weights**).
-- **One-keystroke Jump / Resume** back into the original CLI or IDE session (`codex resume`, `agy --resume`, `opencode -s`, `cursor-agent --resume`, or opening the workspace in Cursor / Antigravity).
-- **Unified `SessionProvider` protocol** so adding a new IDE or CLI takes ~70 lines of Python/Node/Go — without recompiling Recall.
-
----
-
-## Preview
-
-### Global-Hotkey Floating Popup (`Alt+Space` / `Cmd+Shift+K`)
-
-```text
-┌────────────────────────────────────────────────────────────────────────────┐
-│ [✦ AI Ask]  What was the root cause of the Redis timeout last week? [Ask ↵]│
-│ [All] [Cursor] [Codex] [Antigravity] [OpenCode] | [Archived Only]          │
-├─────────────────────────────────┬──────────────────────────────────────────┤
-│ · search_sessions: redis|pool   │ Based on 2 archived sessions:            │
-│ · read_session_turns: codex:…   │                                          │
-│                                 │ 1. `MaxIdleConns` was lower than burst   │
-│ ▶ [CODEX · CLI] [ARCHIVED]      │    concurrency, causing pool exhaustion. │
-│   Fix Redis pool timeout        │ 2. Increasing idle timeout & pool size   │
-│   my-service · 4d ago · Turn 8  │    in `pkg/redis/client.go` resolved it. │
-│                                 │                                          │
-│   [CURSOR · IDE]                │ Cited Sessions (click to jump/resume):   │
-│   Tune retry backoff policy     │ • [codex · archived] Fix Redis pool  #8  │
-│   my-service · 6d ago · Turn 3  │ • [cursor · ide]     Retry backoff   #3  │
-├─────────────────────────────────┴──────────────────────────────────────────┤
-│ Tab Search/AI   ↑↓ Navigate   ⌘↵ Jump/Resume   ⌘K Actions   ⌘, Settings   │
-└────────────────────────────────────────────────────────────────────────────┘
-```
-
-### Terminal CLI (`recall`)
-
-```bash
-$ recall search "@codex @archived in:my-service timeout"
- 1. [codex:cli] [ARCHIVED]  Fix Redis pool timeout  (2026-12-21 18:10)
-    uid=codex:00000001  turns=7-9  ws=~/dev/my-service
-    User: Why are we seeing i/o timeout spikes under load? Assistant: MaxIdleConns...
-
-$ recall resume codex:00000001
-Action:  Resume in Codex CLI (resume_cli)
-Command: cd /Users/dev/my-service && codex resume 00000001
-```
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>Unified Across Every AI Surface</h3>
+      Index <strong>Cursor</strong>, <strong>Codex</strong>, <strong>Antigravity</strong> (all 3 with their CLIs), and <strong>OpenCode</strong> — including <strong>archived sessions</strong> and <strong>subagents</strong> — in one fast local database.
+    </td>
+    <td width="50%" valign="top">
+      <h3>Zero Local Model Storage (0 MB)</h3>
+      No Ollama, no multi-GB GGUF/ONNX weights. Offline SQLite FTS5 answers in <code>&lt;20 ms</code>, while Cloud AI mode runs an OpenAI-compatible <strong>Agentic Searcher</strong> with citations.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>Direct GUI &amp; CLI Session Jump</h3>
+      Don't just read snippets — jump straight back into the exact session via <code>cursor://</code>, <code>codex://</code>, <code>codex resume</code>, <code>agy --resume</code>, <code>opencode -s</code>, or <code>cursor-agent --resume</code>.
+    </td>
+    <td width="50%" valign="top">
+      <h3>Plug In Any New IDE in 5 Minutes</h3>
+      Built on a 5-method <strong>SessionProvider v1</strong> protocol. Drop a ~70-line JSON-RPC script into <code>~/.recall/providers/</code> to support Claude Code, Windsurf, Zed, or internal tools without recompiling.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>Spotlight GUI + CLI + MCP Server</h3>
+      Use the <code>~18 MB</code> Tauri v2 hotkey popup, pipe <code>recall --json</code> in terminal scripts, or run <code>recall mcp</code> so your agents can query each other's past sessions.
+    </td>
+    <td width="50%" valign="top">
+      <h3>Read-Only &amp; Privacy-First</h3>
+      Never mutates host IDE databases (even 30+ GB Cursor <code>state.vscdb</code>). Scrubs API keys, tokens, and private keys before any snippet reaches a cloud LLM, plus <code>.recallignore</code> support.
+    </td>
+  </tr>
+</table>
 
 ---
 
-## Architecture at a Glance
+## Architecture
 
-```mermaid
-flowchart LR
-    subgraph UI["User Interfaces"]
-        GUI["Tauri v2 Popup<br/>(Alt+Space / Tray)"]
-        CLI["recall CLI<br/>(search / ask / resume)"]
-        MCP["MCP Server<br/>(recall mcp)"]
-    end
+<div align="center">
+  <img src="docs/assets/architecture.svg" alt="Recall System Architecture" width="96%" />
+</div>
 
-    subgraph Core["Recall Rust Engine (Zero Local Models)"]
-        FTS["SQLite FTS5 Index<br/>(<20ms offline search)"]
-        Agent["Cloud AI Search Agent<br/>(Tool-Use + Redaction)"]
-        Watch["FSEvents Watcher<br/>(Incremental Sync)"]
-        Launch["Native Action Launcher<br/>(CLI / IDE / Finder)"]
-    end
+<br />
 
-    subgraph Providers["SessionProvider v1 Protocol"]
-        Builtin["Built-in Providers<br/>Cursor · Codex · Antigravity · OpenCode"]
-        Ext["External Plugins<br/>JSON-RPC 2.0 over stdio"]
-    end
-
-    GUI & CLI & MCP --> FTS & Agent & Launch
-    Agent --> FTS
-    Watch --> FTS
-    Watch --> Builtin & Ext
-```
-
----
-
-## Supported Tools & Jump Actions
-
-| Provider | Surfaces Indexed | Archived Sessions | Primary Jump (`Cmd+Enter` / `recall resume`) | Additional Actions (`Cmd+K` / `--list-actions`) |
-| :--- | :--- | :--- | :--- | :--- |
-| **Cursor** | IDE, `cursor-agent` CLI, subagents | `composerHeaders.isArchived` | `cursor://anysphere.cursor-deeplink/agent?id=<id>` (GUI) / `cursor-agent --resume <id>` (CLI) | Open Workspace in Cursor, Resume in Cursor CLI, Reveal `.jsonl` transcript, Copy Session ID |
-| **Codex** | App/VSCode, `codex` & `exec` CLI, subagents | `threads.archived` + `archived_sessions/*.jsonl.zst` | `codex resume <id>` (CLI) / `codex://threads/<id>` (Codex Desktop App) | Open Thread in Codex App (`codex://threads/<id>`), Open Workspace, Reveal `.jsonl.zst` rollout, Copy Thread ID |
-| **Antigravity** | App/IDE, `agy` CLI, subagents | `annotations/*.pbtxt` + `conversations_fts.archived` | `agy --resume <id>` in workspace `cwd` | Open in Antigravity App (copies title to clipboard for instant search), Reveal Brain artifacts, Copy `conversation://` URI |
-| **OpenCode** | TUI / CLI, subagents | `session_v2.time_archived` | `opencode -s <id> <directory>` | Open Workspace, Copy Session ID |
-| **Custom Plugins** | Any IDE / CLI | Provider-defined | Provider `list_actions` / `build_resume_action` | Provider-defined |
-
-> **Smart Desktop Terminal Detection**: When launching a CLI resume action from the macOS floating popup, Recall automatically detects **iTerm2**, **Ghostty**, **WezTerm**, **Kitty**, or falls back to **Terminal.app** (configurable in `Cmd+,` Settings or `~/.recall/config.toml`).
+> [!IMPORTANT]
+> **Host Database Safety**: Recall opens all host SQLite databases strictly read-only (`mode=ro`, `PRAGMA query_only=ON`) with incremental watermark queries, never full-scanning Cursor's multi-gigabyte `cursorDiskKV` and streaming Codex `.jsonl.zst` rollouts in constant memory. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ---
 
 ## Quick Start
-
-### Prerequisites
-- Rust `1.85+` (for CLI and core engine)
-- Node.js `20+` (only needed if building the Tauri v2 desktop popup)
 
 ### 1. Build & Install the CLI
 
 ```bash
 git clone https://github.com/vaaandark/recall.git
 cd recall
-make install-cli   # builds target/release/recall and installs to ~/.local/bin/recall
+make install-cli    # builds release binary (~11 MB) and installs to ~/.local/bin/recall
 ```
 
-### 2. Verify Detected Tools & Sync Your History
+### 2. Sync & Search in Seconds
 
 ```bash
-recall doctor      # verify detected IDE/CLI paths and cloud LLM settings
-recall sync        # initial incremental sync (active + archived + CLI + subagents)
-recall stats       # breakdown by provider, archived count, CLI, and subagents
-```
+# Check detected tools, storage paths, and cloud LLM status
+recall doctor
 
-Keep your index fresh automatically in the background using filesystem events:
+# Incremental sync across active + archived + CLI + subagent sessions
+recall sync
 
-```bash
-recall watch
-```
-
-### 3. Search, Ask AI, Inspect, and Jump
-
-```bash
-# Instant offline search (<20ms)
+# Instant offline search (<20ms) with inline DSL filters
 recall search "connection pool"
 recall search "@codex @archived in:my-service after:30d"
 
-# Cloud AI Agentic Search (configure once in ~/.recall/config.toml or via env vars)
+# Cloud AI Agentic Search (works with OpenAI, Gemini, OpenRouter, DeepSeek, or custom gateways)
 export RECALL_API_KEY="sk-..."
-recall ask "How did we fix the database deadlock in my archived sessions?"
+recall ask "What was the root cause of the Redis timeout in my archived sessions?"
 
-# Read full conversation turns or export clean Markdown
-recall show codex:00000001 --turn 8 --context 3
-recall show antigravity:00000002 --export ./session-notes.md
-
-# Jump directly back into the session
+# Jump directly back into the matched session
 recall resume codex:00000001
 recall resume cursor:00000003 --list-actions
-recall resume cursor:00000003 --action resume_cli
 ```
+
+> [!TIP]
+> Run `recall watch` in the background (or launch the Desktop GUI) to keep your index updated automatically via macOS FSEvents / Linux inotify.
 
 ---
 
-## Global-Hotkey GUI
+## Spotlight Popup GUI
 
-Recall ships with a lightweight (~18 MB) Tauri v2 Spotlight-style popup that stays out of your way until you press the global shortcut:
+Launch the lightweight Tauri v2 floating popup (appears over fullscreen apps and all macOS Spaces, stays resident in the Menu Bar):
 
 ```bash
 cd apps/desktop
 npm install
-npm run tauri dev     # run immediately in dev mode
-npm run tauri build   # bundle standalone macOS Recall.app / .dmg
+npm run tauri dev      # launch immediately in dev mode
+npm run tauri build    # bundle standalone Recall.app / .dmg
 ```
 
-| Shortcut | Action |
-| :--- | :--- |
-| `Alt + Space` *(fallback: `Cmd + Shift + K`)* | Toggle floating popup over any workspace or fullscreen app |
-| `Tab` or prefix `? ` | Switch between instant local Search and Cloud AI Ask |
-| `↑` / `↓` | Navigate sessions with live turn preview |
-| `Cmd + Enter` | Execute primary Jump / Resume action |
-| `Cmd + K` | Open multi-action menu (CLI resume, IDE open, Finder reveal, Copy ID) |
-| `Cmd + ,` | Open Settings (Cloud LLM URL/Model/Key, preferred terminal, hotkey) |
-| `Esc` | Close modal or hide popup |
+<table>
+  <thead>
+    <tr>
+      <th>Shortcut</th>
+      <th>Action</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><kbd>⌥</kbd> + <kbd>Space</kbd> <em>(fallback: <kbd>⌘</kbd> + <kbd>⇧</kbd> + <kbd>K</kbd>)</em></td>
+      <td>Toggle floating Spotlight popup from anywhere</td>
+    </tr>
+    <tr>
+      <td><kbd>Tab</kbd> or prefix <code>? </code></td>
+      <td>Switch between instant offline Search and Cloud AI Ask</td>
+    </tr>
+    <tr>
+      <td><kbd>↑</kbd> / <kbd>↓</kbd></td>
+      <td>Navigate matched sessions with live transcript preview</td>
+    </tr>
+    <tr>
+      <td><kbd>⌘</kbd> + <kbd>↵</kbd></td>
+      <td>Execute primary Jump / Resume action</td>
+    </tr>
+    <tr>
+      <td><kbd>⌘</kbd> + <kbd>K</kbd></td>
+      <td>Open multi-action jump menu (GUI deep link, CLI resume, Finder reveal, Copy ID)</td>
+    </tr>
+    <tr>
+      <td><kbd>⌘</kbd> + <kbd>,</kbd></td>
+      <td>Configure Cloud LLM endpoint/model/key, preferred terminal, and hotkey</td>
+    </tr>
+    <tr>
+      <td><kbd>Esc</kbd></td>
+      <td>Dismiss modal or hide popup</td>
+    </tr>
+  </tbody>
+</table>
 
 ---
 
-## Search DSL & Filters
+## Jump & Resume Matrix
 
-Mix plain keywords (English, CJK, or `CamelCase`/`snake_case` code symbols) with inline filters in both the CLI and GUI:
+<table>
+  <thead>
+    <tr>
+      <th>Provider</th>
+      <th>Surfaces Covered</th>
+      <th>Archived Source</th>
+      <th>Primary Jump (<kbd>⌘</kbd>+<kbd>↵</kbd>)</th>
+      <th>Additional Actions (<kbd>⌘</kbd>+<kbd>K</kbd>)</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>Cursor</strong></td>
+      <td>IDE, <code>cursor-agent</code> CLI, subagents</td>
+      <td><code>composerHeaders.isArchived</code></td>
+      <td><code>cursor://anysphere.cursor-deeplink/agent?id=&lt;id&gt;</code> (GUI)<br/><code>cursor-agent --resume &lt;id&gt;</code> (CLI)</td>
+      <td>Open Workspace in Cursor, Resume in CLI, Reveal <code>.jsonl</code>, Copy ID</td>
+    </tr>
+    <tr>
+      <td><strong>Codex</strong></td>
+      <td>App/VSCode, <code>codex</code> &amp; <code>exec</code> CLI, subagents</td>
+      <td><code>threads.archived</code> &amp; <code>archived_sessions/*.jsonl.zst</code></td>
+      <td><code>codex resume &lt;id&gt;</code> (CLI)<br/><code>codex://threads/&lt;id&gt;</code> (Codex App)</td>
+      <td>Open Thread in Codex App, Open Workspace, Reveal <code>.jsonl.zst</code>, Copy ID</td>
+    </tr>
+    <tr>
+      <td><strong>Antigravity</strong></td>
+      <td>App/IDE, <code>agy</code> CLI, subagents</td>
+      <td><code>annotations/*.pbtxt</code> &amp; <code>conversations_fts.archived</code></td>
+      <td><code>agy --resume &lt;id&gt;</code></td>
+      <td>Open in Antigravity App <em>(auto-copies title for quick search)</em>, Reveal Brain artifacts, Copy <code>conversation://</code></td>
+    </tr>
+    <tr>
+      <td><strong>OpenCode</strong></td>
+      <td>TUI / CLI, subagents</td>
+      <td><code>session_v2.time_archived</code></td>
+      <td><code>opencode -s &lt;id&gt; &lt;dir&gt;</code></td>
+      <td>Open Workspace, Copy Session ID</td>
+    </tr>
+    <tr>
+      <td><strong>Custom Plugins</strong></td>
+      <td>Any IDE / CLI</td>
+      <td>Provider-defined</td>
+      <td>Provider <code>list_actions</code></td>
+      <td>Provider-defined</td>
+    </tr>
+  </tbody>
+</table>
 
-| Filter | Meaning | Example |
+<sub>When resuming CLI sessions from the macOS GUI popup, Recall auto-detects <strong>iTerm2</strong>, <strong>Ghostty</strong>, <strong>WezTerm</strong>, <strong>Kitty</strong>, or falls back to <strong>Terminal.app</strong>.</sub>
+
+---
+
+## Search DSL
+
+Combine natural keywords (English, CJK bigrams, `CamelCase`, `snake_case`) with inline filters in both CLI and GUI:
+
+```text
+@codex @archived in:my-service after:14d MaxIdleConns
+```
+
+<details>
+<summary><strong>View all inline Query DSL filters</strong></summary>
+<br />
+
+| Filter | Description | Example |
 | :--- | :--- | :--- |
 | `@cursor`, `@codex`, `@agy`, `@opencode` | Filter by provider (works for external plugins too) | `@codex timeout` |
 | `@cli`, `@ide`, `@app`, `@tui`, `@exec` | Filter by client surface | `@cli migration` |
-| `@archived` / `is:archived` | Only archived sessions (default searches both active + archived) | `@archived deadlock` |
+| `@archived` / `is:archived` | Only archived sessions *(default searches active + archived)* | `@archived deadlock` |
 | `no:archived` / `-archived` | Only active sessions | `no:archived refactor` |
 | `no:subagent` / `-subagent` | Exclude child subagent sessions | `no:subagent pool` |
-| `in:<substring>` / `repo:<substring>` | Match workspace path | `in:my-service auth` |
-| `after:<window>` / `since:<date>` | Time filter (`24h`, `7d`, `2w`, `2026-12-01`) | `after:14d panic` |
+| `in:<path>` / `repo:<path>` | Match workspace path substring | `in:my-service auth` |
+| `after:<window>` / `since:<date>` | Time window (`24h`, `7d`, `2w`, `2026-12-01`) | `after:7d panic` |
+
+</details>
 
 ---
 
-## How AI Search Works (Zero Local Models)
+## Zero-Local-Model AI Search
 
-Instead of downloading multi-gigabyte local models or building bulky vector databases, Recall uses **Agentic Lexical Search**:
+Recall avoids multi-gigabyte local models and slow vector re-indexing by pairing local SQLite FTS5 with **Cloud AI Agentic Search**:
 
-1. Your natural-language question is sent to your configured cloud LLM (any OpenAI-compatible endpoint: OpenAI, Gemini, OpenRouter, DeepSeek, or an internal gateway) along with two read-only local tools: `search_sessions` and `read_session_turns`.
-2. The LLM expands your question into targeted keyword/symbol queries, executes multi-query FTS5 lookups fused with RRF, and drills into the exact turns needed to verify code, commands, or error root causes.
-3. Before any snippet leaves your machine, Recall runs a mandatory **Secret Scrubber** (`sk-*`, `AKIA*`, `ghp_*`, `Bearer`/JWT tokens, PEM private keys, and DB credentials) and skips any workspace listed in `~/.recall/.recallignore`.
+1. Your cloud LLM receives two read-only local tools: `search_sessions` (multi-query FTS5 with RRF fusion) and `read_session_turns`.
+2. The agent translates vague symptoms into multiple keyword/code queries, reads the exact relevant turns to verify conclusions, and replies with clickable session citations.
+3. Every snippet passes through `redact_secrets` (scrubbing `sk-*`, `AKIA*`, `ghp_*`, `Bearer`/JWT tokens, PEM private keys, and DB credentials) and respects `~/.recall/.recallignore`.
 
-See [docs/CONFIGURATION.md](docs/CONFIGURATION.md) for provider presets and privacy settings.
+<details>
+<summary><strong>Cloud LLM presets (OpenAI, Gemini, OpenRouter, DeepSeek) &amp; MCP Server config</strong></summary>
+<br />
 
----
+**`~/.recall/config.toml`**:
 
-## MCP Server (Cross-IDE Agent Memory)
+```toml
+[llm]
+api_base = "https://api.openai.com/v1"   # or Gemini / OpenRouter / DeepSeek / custom gateway
+model = "gpt-4o-mini"
+redact_before_send = true
+```
 
-Expose Recall via stdio MCP so Cursor, Codex, Antigravity, or OpenCode can search *each other's* active and archived sessions mid-task:
+**Cross-IDE MCP Server** (add to Cursor, Codex, Antigravity, or OpenCode):
 
 ```json
 {
@@ -234,36 +289,49 @@ Expose Recall via stdio MCP so Cursor, Codex, Antigravity, or OpenCode can searc
 }
 ```
 
-Tools exposed: `search_sessions` and `read_session_turns` (both enforce `.recallignore` and secret redaction).
+Full reference: [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
+
+</details>
 
 ---
 
-## Adding a New IDE Provider
+## Extending to Any New IDE
 
-Want to index Claude Code, Windsurf, Cline, Zed, or an internal agent? Drop two files into `~/.recall/providers/<name>/` — **no Rust compilation required**:
+Drop a manifest and a ~70-line script in any language into `~/.recall/providers/<name>/` — no Rust rebuild required:
 
-```text
-~/.recall/providers/my-ide/
-├── provider.json    # manifest: id, display_name, command, surfaces, capabilities
-└── adapter.py       # ~70 lines implementing JSON-RPC 2.0 over stdio
+<details>
+<summary><strong>Minimal external provider layout &amp; manifest</strong></summary>
+<br />
+
+```json
+// ~/.recall/providers/claude-code/provider.json
+{
+  "protocol_version": "1.0",
+  "id": "claude-code",
+  "display_name": "Claude Code",
+  "version": "0.1.0",
+  "command": ["python3", "./adapter.py"],
+  "surfaces": ["cli"],
+  "capabilities": ["archived_sessions", "resume"]
+}
 ```
 
-Run `recall doctor && recall sync` and your new IDE immediately gains FTS5 search, Cloud AI Q&A, GUI preview, jump actions, and MCP support.
+Implement 5 JSON-RPC 2.0 methods over stdio (`detect`, `list_changes`, `fetch_turns`, `watch_targets`, plus optional `list_actions`) and run `recall doctor && recall sync`.
 
-- Full specification: [docs/PROVIDER_PROTOCOL.md](docs/PROVIDER_PROTOCOL.md)
-- Runnable reference plugin: [examples/provider-python/](examples/provider-python/)
+- Full spec: [docs/PROVIDER_PROTOCOL.md](docs/PROVIDER_PROTOCOL.md)
+- Runnable Python example: [examples/provider-python/](examples/provider-python/)
+
+</details>
 
 ---
 
-## Performance & Safety Design
+## Documentation & Contributing
 
-- **Strictly Read-Only Host Access**: Host IDE databases are opened read-only (`mode=ro` + `PRAGMA query_only=ON`) with short transactions so Recall never blocks IDE WAL checkpoints or mutates host state.
-- **Huge Database Safe**: Cursor's `state.vscdb` can grow beyond 30 GB. Recall never scans `cursorDiskKV` during discovery — it queries indexed `composerHeaders` incrementally by watermark and extracts turns from clean JSONL transcripts first.
-- **Streaming Compression**: Codex `.jsonl.zst` rollouts (active & archived) are decompressed on the fly in constant memory.
-- **Contentless FTS5 Index**: Avoids duplicating tokenized text columns, keeping the unified index compact and incremental syncs under ~200 ms.
+- [Architecture Internals](docs/ARCHITECTURE.md) — indexing pipeline, tokenizer, host DB safety, and launcher design
+- [Configuration Guide](docs/CONFIGURATION.md) — LLM presets, `.recallignore`, hotkeys, terminals, and MCP setup
+- [SessionProvider Protocol v1.0](docs/PROVIDER_PROTOCOL.md) — building custom IDE/CLI plugins
+- [Contributing Guide](CONTRIBUTING.md) — local dev checks (`make check-all`) and PR guidelines
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for internals and [CONTRIBUTING.md](CONTRIBUTING.md) to get involved.
-
-## License
-
-MIT — see [LICENSE](LICENSE).
+<div align="center">
+  <sub>Released under the <a href="LICENSE">MIT License</a>.</sub>
+</div>
