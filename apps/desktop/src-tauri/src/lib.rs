@@ -304,7 +304,9 @@ pub fn run() {
                     Duration::from_millis(1500),
                     Duration::from_secs(60),
                     move |rep| {
-                        let _ = app_handle.emit("recall:synced", rep);
+                        if rep.total_updated > 0 {
+                            let _ = app_handle.emit("recall:synced", rep);
+                        }
                     },
                 );
             });

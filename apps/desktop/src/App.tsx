@@ -249,6 +249,7 @@ export default function App() {
   const [syncing, setSyncing] = useState(false);
 
   const inputRef = useRef<HTMLInputElement>(null);
+  const selectedUidRef = useRef<string | null>(null);
 
   const resolvedTheme: "light" | "dark" =
     themePref === "system" ? (systemDark ? "dark" : "light") : themePref;
@@ -301,36 +302,47 @@ export default function App() {
     }
   };
 
-  const runSearch = useCallback(async () => {
-    const cleanQuery = query.startsWith("?") ? query.slice(1).trim() : query;
-    try {
-      const res = await invoke<SearchHit[]>("search_sessions", {
-        req: {
-          query: cleanQuery,
-          providers: provider === "all" ? [] : [provider],
-          surfaces: [],
-          archived: onlyArchived ? true : null,
-          exclude_subagents: hideSubagents,
-          workspace_contains: null,
-          after_ms: null,
-          limit: 30,
-        },
-      });
-      setHits(res);
-      setSelectedIdx(0);
-    } catch (err) {
-      notify(`Search error: ${String(err)}`);
-    }
-  }, [query, provider, onlyArchived, hideSubagents]);
+  const runSearch = useCallback(
+    async (preserveSelection = false) => {
+      const cleanQuery = query.startsWith("?") ? query.slice(1).trim() : query;
+      try {
+        const res = await invoke<SearchHit[]>("search_sessions", {
+          req: {
+            query: cleanQuery,
+            providers: provider === "all" ? [] : [provider],
+            surfaces: [],
+            archived: onlyArchived ? true : null,
+            exclude_subagents: hideSubagents,
+            workspace_contains: null,
+            after_ms: null,
+            limit: 30,
+          },
+        });
+        setHits(res);
+        if (preserveSelection && selectedUidRef.current) {
+          const keptIdx = res.findIndex(
+            (h) => h.session.uid === selectedUidRef.current
+          );
+          setSelectedIdx(keptIdx >= 0 ? keptIdx : 0);
+        } else {
+          setSelectedIdx(0);
+        }
+      } catch (err) {
+        notify(`Search error: ${String(err)}`);
+      }
+    },
+    [query, provider, onlyArchived, hideSubagents]
+  );
 
   useEffect(() => {
     if (mode === "search") {
-      const t = setTimeout(runSearch, 40);
+      const t = setTimeout(() => runSearch(false), 40);
       return () => clearTimeout(t);
     }
   }, [mode, runSearch]);
 
   const selectedHit = hits[selectedIdx];
+  selectedUidRef.current = selectedHit?.session.uid ?? null;
   useEffect(() => {
     if (!selectedHit || mode !== "search") return;
     setShowActionMenu(false);
@@ -383,7 +395,7 @@ export default function App() {
     let active = true;
     let unsub: (() => void) | null = null;
     listen("recall:synced", () => {
-      if (mode === "search") runSearch();
+      if (mode === "search") runSearch(true);
     }).then((u) => {
       if (active) unsub = u;
       else u();
@@ -479,7 +491,7 @@ export default function App() {
         full: false,
       });
       notify(`Synced ${rep.total_updated} updates in ${rep.elapsed_ms}ms`);
-      runSearch();
+      runSearch(true);
     } catch (err) {
       notify(String(err));
     } finally {
