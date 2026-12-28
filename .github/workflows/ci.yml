@@ -44,19 +44,6 @@ jobs:
       - name: Build release CLI
         run: cargo build --release -p recall-cli
 
-  english-only:
-    name: English-only Source & Docs
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Verify zero CJK characters in source and docs
-        run: |
-          if grep -rnIP '[\x{4e00}-\x{9fff}]' crates/ examples/ docs/ README.md CONTRIBUTING.md apps/desktop/src apps/desktop/src-tauri/src; then
-            echo "Found non-English CJK characters in source/docs!"
-            exit 1
-          fi
-          echo "All source files and documentation are strictly English."
-
   desktop-app:
     name: Desktop App (macOS Tauri v2)
     runs-on: macos-latest

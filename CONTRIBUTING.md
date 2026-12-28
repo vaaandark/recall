@@ -4,7 +4,7 @@ Thank you for helping improve Recall!
 
 ## Repository Rules
 
-1. **English-only source and documentation**: All code, comments, tests, UI strings, and documentation must be written in English (enforced by CI).
+1. **English source and documentation**: Keep code, comments, tests, UI strings, and documentation in English.
 2. **Zero real session data**: Never commit real session IDs, personal usernames, API keys, or private repository paths in tests or examples.
 3. **Read-only host access**: Providers must never write to or lock host IDE/CLI storage files.
 4. **Zero local ML weights**: Keep Recall lightweight; do not introduce local LLM or embedding model weight downloads.
