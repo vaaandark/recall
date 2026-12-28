@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { ContextChip, ParsedQuote, parseUserPrompt } from "./promptParser";
 
 interface StoredSession {
   uid: string;
@@ -173,6 +174,121 @@ const MarkdownContent = React.memo(function MarkdownContent({
     </div>
   );
 });
+
+function chipIcon(kind: ContextChip["kind"]): string {
+  switch (kind) {
+    case "file":
+      return "📄";
+    case "image":
+      return "🖼";
+    case "skill":
+      return "⚡";
+    case "browser":
+      return "🌐";
+    case "reply":
+      return "↩";
+    case "ide":
+    default:
+      return "⌘";
+  }
+}
+
+function QuoteCard({ quote }: { quote: ParsedQuote }) {
+  const [expanded, setExpanded] = useState(false);
+  const isLong = quote.text.length > 260 || quote.text.split("\n").length > 5;
+  const shownText =
+    isLong && !expanded
+      ? quote.text.split("\n").slice(0, 5).join("\n").slice(0, 260).trimEnd() + "…"
+      : quote.text;
+
+  return (
+    <div className={`sp-quote-card kind-${quote.kind}`}>
+      <div className="sp-quote-head">
+        <span className="sp-quote-badge">{quote.label}</span>
+        {quote.source && (
+          <span className="sp-quote-source" title={quote.source}>
+            {quote.source}
+          </span>
+        )}
+        {isLong && (
+          <button
+            className="sp-quote-toggle"
+            onClick={() => setExpanded((v) => !v)}
+          >
+            {expanded ? "Collapse" : "Expand"}
+          </button>
+        )}
+      </div>
+      {shownText && <div className="sp-quote-body">{shownText}</div>}
+      {quote.comment && (
+        <div className="sp-quote-comment">
+          <MarkdownContent content={quote.comment} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function UserTurnContent({
+  text,
+  providerId,
+}: {
+  text: string;
+  providerId: string;
+}) {
+  const [showRaw, setShowRaw] = useState(false);
+  const parsed = parseUserPrompt(text, providerId);
+
+  if (parsed.isSystemNotice) {
+    return (
+      <div className="sp-system-notice">
+        <div className="sp-system-notice-bar">
+          <span className="sp-system-notice-label">
+            {parsed.systemLabel || "Context metadata"}
+          </span>
+          {parsed.rawFallback && (
+            <button
+              className="sp-quote-toggle"
+              onClick={() => setShowRaw((v) => !v)}
+            >
+              {showRaw ? "Hide" : "Show"}
+            </button>
+          )}
+        </div>
+        {showRaw && parsed.rawFallback && (
+          <pre className="sp-system-raw">{parsed.rawFallback}</pre>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="sp-user-structured">
+      {parsed.chips.length > 0 && (
+        <div className="sp-chips">
+          {parsed.chips.map((chip, i) => (
+            <span
+              key={`${chip.kind}-${chip.label}-${i}`}
+              className={`sp-chip chip-${chip.kind}`}
+              title={chip.detail || chip.label}
+            >
+              <span className="sp-chip-icon">{chipIcon(chip.kind)}</span>
+              <span className="sp-chip-text">{chip.label}</span>
+            </span>
+          ))}
+        </div>
+      )}
+      {parsed.quotes.length > 0 && (
+        <div className="sp-quotes">
+          {parsed.quotes.map((q, i) => (
+            <QuoteCard key={i} quote={q} />
+          ))}
+        </div>
+      )}
+      {parsed.body && <MarkdownContent content={parsed.body} />}
+    </div>
+  );
+}
 
 function SearchIcon() {
   return (
@@ -716,7 +832,7 @@ export default function App() {
                     <span className="sp-turn-num">#{t.turn_index}</span>
                   </div>
                   {t.role === "user" ? (
-                    <div className="sp-turn-text">{t.text}</div>
+                    <UserTurnContent text={t.text} providerId={sess.provider_id} />
                   ) : (
                     <MarkdownContent content={t.text} />
                   )}

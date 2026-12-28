@@ -594,6 +594,8 @@ fn parse_codex_jsonl_reader<R: BufRead>(reader: R) -> Result<Vec<Turn>> {
                         || trimmed_text.starts_with("# AGENTS.md")
                         || trimmed_text.starts_with("<environment_context>")
                         || trimmed_text.starts_with("<permissions instructions>")
+                        || trimmed_text
+                            == "<external_codex_apps_open_page>{\"page_id\":null}</external_codex_apps_open_page>"
                     {
                         continue;
                     }
