@@ -245,10 +245,14 @@ pub enum ActionSpec {
         app: Option<String>,
         #[serde(default)]
         reveal_in_finder: bool,
+        #[serde(default)]
+        clipboard_hint: Option<String>,
         display: String,
     },
     OpenUrl {
         url: String,
+        #[serde(default)]
+        clipboard_hint: Option<String>,
         display: String,
     },
     CopyText {

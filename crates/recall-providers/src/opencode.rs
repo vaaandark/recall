@@ -319,6 +319,7 @@ impl SessionProvider for OpenCodeProvider {
                     path: session.workspace_path.clone(),
                     app: None,
                     reveal_in_finder: false,
+                    clipboard_hint: None,
                     display: format!("Open {}", session.workspace_path),
                 },
             });

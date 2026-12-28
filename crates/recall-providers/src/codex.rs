@@ -354,7 +354,11 @@ impl SessionProvider for CodexProvider {
     }
 
     fn list_actions(&self, session: &SessionMeta) -> Vec<SessionAction> {
-        let mut actions = vec![SessionAction {
+        let deeplink_url = format!(
+            "codex://threads/{}",
+            urlencoding::encode(&session.native_id)
+        );
+        let cli_action = SessionAction {
             id: "resume_cli".to_string(),
             label: "Resume in Codex CLI".to_string(),
             description: format!("codex resume {}", session.native_id),
@@ -369,7 +373,29 @@ impl SessionProvider for CodexProvider {
                 },
                 display: format!("codex resume {}", session.native_id),
             },
-        }];
+        };
+        let app_action = SessionAction {
+            id: "open_app".to_string(),
+            label: "Open Thread in Codex App".to_string(),
+            description: deeplink_url.clone(),
+            is_primary: false,
+            spec: ActionSpec::OpenUrl {
+                url: deeplink_url.clone(),
+                clipboard_hint: Some(session.title.clone()),
+                display: format!("Open Codex desktop thread ({})", deeplink_url),
+            },
+        };
+
+        let prefer_gui = session.client_surface == ClientSurface::App && has_codex_desktop_app();
+        let mut actions = if prefer_gui {
+            let mut app_primary = app_action;
+            app_primary.is_primary = true;
+            let mut cli_secondary = cli_action;
+            cli_secondary.is_primary = false;
+            vec![app_primary, cli_secondary]
+        } else {
+            vec![cli_action, app_action]
+        };
 
         if !session.workspace_path.is_empty() {
             actions.push(SessionAction {
@@ -381,6 +407,7 @@ impl SessionProvider for CodexProvider {
                     path: session.workspace_path.clone(),
                     app: None,
                     reveal_in_finder: false,
+                    clipboard_hint: None,
                     display: format!("Open {}", session.workspace_path),
                 },
             });
@@ -396,6 +423,7 @@ impl SessionProvider for CodexProvider {
                     path: session.locator.primary_path.clone(),
                     app: None,
                     reveal_in_finder: true,
+                    clipboard_hint: None,
                     display: format!("Reveal {}", session.locator.primary_path),
                 },
             });
@@ -413,6 +441,21 @@ impl SessionProvider for CodexProvider {
         });
         actions
     }
+}
+
+fn has_codex_desktop_app() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        if Path::new("/Applications/Codex.app").exists() {
+            return true;
+        }
+        if let Some(home) = dirs::home_dir() {
+            if home.join("Applications/Codex.app").exists() {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 fn find_highest_numbered_sqlite(dir: &Path, prefix: &str) -> Option<PathBuf> {

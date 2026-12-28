@@ -88,6 +88,10 @@ fn test_codex_zstd_archived_rollout_and_actions() {
 
     let actions = prov.list_actions(sess);
     assert!(actions.iter().any(|a| a.id == "resume_cli" && a.is_primary));
+    assert!(actions.iter().any(|a| {
+        a.id == "open_app"
+            && matches!(&a.spec, ActionSpec::OpenUrl { url, .. } if url == "codex://threads/thread-abc-123")
+    }));
     assert!(actions.iter().any(|a| a.id == "reveal_source"));
 
     let _ = fs::remove_dir_all(&root);
@@ -160,6 +164,16 @@ fn test_antigravity_pbtxt_and_transcript_and_actions() {
     let actions = prov.list_actions(sess);
     assert_eq!(actions[0].id, "resume_cli");
     assert!(actions[0].description.contains("agy --resume conv-1"));
+    assert!(actions.iter().any(|a| {
+        a.id == "open_app"
+            && matches!(
+                &a.spec,
+                ActionSpec::OpenPath {
+                    clipboard_hint: Some(hint),
+                    ..
+                } if hint == "Clean Archived Session Title"
+            )
+    }));
 
     let _ = fs::remove_dir_all(&root);
 }
@@ -258,12 +272,18 @@ fn test_cursor_actions_surface_order() {
     };
     let ide_actions = prov.list_actions(&ide_sess);
     assert_eq!(ide_actions[0].id, "open_ide");
+    assert!(matches!(
+        &ide_actions[0].spec,
+        ActionSpec::OpenUrl { url, .. } if url == "cursor://anysphere.cursor-deeplink/agent?id=abc"
+    ));
     assert!(ide_actions.iter().any(|a| a.id == "resume_cli"));
+    assert!(ide_actions.iter().any(|a| a.id == "open_workspace"));
 
     let mut cli_sess = ide_sess;
     cli_sess.client_surface = ClientSurface::Cli;
     let cli_actions = prov.list_actions(&cli_sess);
     assert_eq!(cli_actions[0].id, "resume_cli");
+    assert_eq!(cli_actions[1].id, "open_ide");
 }
 
 #[test]

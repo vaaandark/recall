@@ -107,9 +107,9 @@ flowchart LR
 
 | Provider | Surfaces Indexed | Archived Sessions | Primary Jump (`Cmd+Enter` / `recall resume`) | Additional Actions (`Cmd+K` / `--list-actions`) |
 | :--- | :--- | :--- | :--- | :--- |
-| **Cursor** | IDE, `cursor-agent` CLI, subagents | `composerHeaders.isArchived` | Open workspace in Cursor IDE / `cursor-agent --resume <id>` (CLI) | Resume in Cursor CLI, Reveal `.jsonl` transcript, Copy Session ID |
-| **Codex** | App/VSCode, `codex` & `exec` CLI, subagents | `threads.archived` + `archived_sessions/*.jsonl.zst` | `codex resume <id>` in workspace `cwd` | Open Workspace, Reveal `.jsonl.zst` rollout, Copy Thread ID |
-| **Antigravity** | App/IDE, `agy` CLI, subagents | `annotations/*.pbtxt` + `conversations_fts.archived` | `agy --resume <id>` in workspace `cwd` | Open in Antigravity App, Reveal Brain artifacts, Copy `conversation://` URI |
+| **Cursor** | IDE, `cursor-agent` CLI, subagents | `composerHeaders.isArchived` | `cursor://anysphere.cursor-deeplink/agent?id=<id>` (GUI) / `cursor-agent --resume <id>` (CLI) | Open Workspace in Cursor, Resume in Cursor CLI, Reveal `.jsonl` transcript, Copy Session ID |
+| **Codex** | App/VSCode, `codex` & `exec` CLI, subagents | `threads.archived` + `archived_sessions/*.jsonl.zst` | `codex resume <id>` (CLI) / `codex://threads/<id>` (Codex Desktop App) | Open Thread in Codex App (`codex://threads/<id>`), Open Workspace, Reveal `.jsonl.zst` rollout, Copy Thread ID |
+| **Antigravity** | App/IDE, `agy` CLI, subagents | `annotations/*.pbtxt` + `conversations_fts.archived` | `agy --resume <id>` in workspace `cwd` | Open in Antigravity App (copies title to clipboard for instant search), Reveal Brain artifacts, Copy `conversation://` URI |
 | **OpenCode** | TUI / CLI, subagents | `session_v2.time_archived` | `opencode -s <id> <directory>` | Open Workspace, Copy Session ID |
 | **Custom Plugins** | Any IDE / CLI | Provider-defined | Provider `list_actions` / `build_resume_action` | Provider-defined |
 

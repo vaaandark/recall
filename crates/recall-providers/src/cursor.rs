@@ -544,8 +544,17 @@ impl SessionProvider for CursorProvider {
         let cli_resume = ActionSpec::ShellCommand {
             program: "cursor-agent".to_string(),
             args: vec!["--resume".to_string(), session.native_id.clone()],
-            cwd: cwd.clone(),
+            cwd,
             display: format!("cursor-agent --resume {}", session.native_id),
+        };
+        let deeplink_url = format!(
+            "cursor://anysphere.cursor-deeplink/agent?id={}",
+            urlencoding::encode(&session.native_id)
+        );
+        let gui_deeplink = ActionSpec::OpenUrl {
+            url: deeplink_url.clone(),
+            clipboard_hint: Some(session.title.clone()),
+            display: format!("Open session in Cursor GUI ({})", deeplink_url),
         };
 
         if session.client_surface == ClientSurface::Cli {
@@ -556,44 +565,43 @@ impl SessionProvider for CursorProvider {
                 is_primary: true,
                 spec: cli_resume,
             });
-            if !session.workspace_path.is_empty() {
-                actions.push(SessionAction {
-                    id: "open_ide".to_string(),
-                    label: "Open Workspace in Cursor IDE".to_string(),
-                    description: format!("Open {} in Cursor", session.workspace_path),
-                    is_primary: false,
-                    spec: ActionSpec::OpenPath {
-                        path: session.workspace_path.clone(),
-                        app: Some("Cursor".to_string()),
-                        reveal_in_finder: false,
-                        display: format!("Open {} in Cursor", session.workspace_path),
-                    },
-                });
-            }
+            actions.push(SessionAction {
+                id: "open_ide".to_string(),
+                label: "Open Session in Cursor GUI".to_string(),
+                description: deeplink_url,
+                is_primary: false,
+                spec: gui_deeplink,
+            });
         } else {
-            if !session.workspace_path.is_empty() {
-                actions.push(SessionAction {
-                    id: "open_ide".to_string(),
-                    label: "Open Workspace in Cursor IDE".to_string(),
-                    description: format!(
-                        "Open {} in Cursor (search '{}' in Agent History)",
-                        session.workspace_path, session.title
-                    ),
-                    is_primary: true,
-                    spec: ActionSpec::OpenPath {
-                        path: session.workspace_path.clone(),
-                        app: Some("Cursor".to_string()),
-                        reveal_in_finder: false,
-                        display: format!("Open {} in Cursor", session.workspace_path),
-                    },
-                });
-            }
+            actions.push(SessionAction {
+                id: "open_ide".to_string(),
+                label: "Open Session in Cursor GUI".to_string(),
+                description: deeplink_url,
+                is_primary: true,
+                spec: gui_deeplink,
+            });
             actions.push(SessionAction {
                 id: "resume_cli".to_string(),
                 label: "Resume in Cursor CLI".to_string(),
                 description: format!("cursor-agent --resume {}", session.native_id),
-                is_primary: actions.is_empty(),
+                is_primary: false,
                 spec: cli_resume,
+            });
+        }
+
+        if !session.workspace_path.is_empty() {
+            actions.push(SessionAction {
+                id: "open_workspace".to_string(),
+                label: "Open Workspace in Cursor".to_string(),
+                description: session.workspace_path.clone(),
+                is_primary: false,
+                spec: ActionSpec::OpenPath {
+                    path: session.workspace_path.clone(),
+                    app: Some("Cursor".to_string()),
+                    reveal_in_finder: false,
+                    clipboard_hint: Some(session.title.clone()),
+                    display: format!("Open {} in Cursor", session.workspace_path),
+                },
             });
         }
 
@@ -609,6 +617,7 @@ impl SessionProvider for CursorProvider {
                     path: session.locator.primary_path.clone(),
                     app: None,
                     reveal_in_finder: true,
+                    clipboard_hint: None,
                     display: format!("Reveal {}", session.locator.primary_path),
                 },
             });

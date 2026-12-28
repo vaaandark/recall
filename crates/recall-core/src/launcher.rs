@@ -103,39 +103,52 @@ pub fn execute_action(spec: &ActionSpec, mode: &LaunchMode) -> Result<LaunchOutc
             path,
             app,
             reveal_in_finder,
+            clipboard_hint,
             display,
         } => {
+            let copied = clipboard_hint.clone().or_else(|| Some(path.clone()));
             if matches!(mode, LaunchMode::DryRun) {
                 return Ok(LaunchOutcome {
                     executed: false,
                     display: display.clone(),
                     command_line: None,
-                    copied_text: Some(path.clone()),
+                    copied_text: copied,
                 });
+            }
+            if let Some(hint) = clipboard_hint {
+                let _ = copy_to_clipboard_native(hint);
             }
             open_path_native(path, app.as_deref(), *reveal_in_finder)?;
             Ok(LaunchOutcome {
                 executed: true,
                 display: display.clone(),
                 command_line: None,
-                copied_text: Some(path.clone()),
+                copied_text: copied,
             })
         }
-        ActionSpec::OpenUrl { url, display } => {
+        ActionSpec::OpenUrl {
+            url,
+            clipboard_hint,
+            display,
+        } => {
+            let copied = clipboard_hint.clone().or_else(|| Some(url.clone()));
             if matches!(mode, LaunchMode::DryRun) {
                 return Ok(LaunchOutcome {
                     executed: false,
                     display: display.clone(),
                     command_line: None,
-                    copied_text: Some(url.clone()),
+                    copied_text: copied,
                 });
+            }
+            if let Some(hint) = clipboard_hint {
+                let _ = copy_to_clipboard_native(hint);
             }
             open_url_native(url)?;
             Ok(LaunchOutcome {
                 executed: true,
                 display: display.clone(),
                 command_line: None,
-                copied_text: Some(url.clone()),
+                copied_text: copied,
             })
         }
         ActionSpec::CopyText { text, display } => {

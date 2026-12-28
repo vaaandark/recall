@@ -389,14 +389,21 @@ impl SessionProvider for AntigravityProvider {
         if !session.workspace_path.is_empty() {
             actions.push(SessionAction {
                 id: "open_app".to_string(),
-                label: "Open Workspace in Antigravity".to_string(),
-                description: format!("Open {} in Antigravity", session.workspace_path),
+                label: "Open in Antigravity App (Copy Title)".to_string(),
+                description: format!(
+                    "Open {} in Antigravity and copy '{}' to clipboard for quick search",
+                    session.workspace_path, session.title
+                ),
                 is_primary: false,
                 spec: ActionSpec::OpenPath {
                     path: session.workspace_path.clone(),
                     app: Some("Antigravity".to_string()),
                     reveal_in_finder: false,
-                    display: format!("Open {} in Antigravity", session.workspace_path),
+                    clipboard_hint: Some(session.title.clone()),
+                    display: format!(
+                        "Open {} in Antigravity (copied title to clipboard)",
+                        session.workspace_path
+                    ),
                 },
             });
         }
@@ -412,6 +419,7 @@ impl SessionProvider for AntigravityProvider {
                         path: brain_dir.clone(),
                         app: None,
                         reveal_in_finder: true,
+                        clipboard_hint: None,
                         display: format!("Reveal {}", brain_dir),
                     },
                 });
