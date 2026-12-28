@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 
 interface StoredSession {
   uid: string;
@@ -135,59 +137,41 @@ function providerLabel(id: string): string {
   }
 }
 
-function renderInlineTokens(text: string): React.ReactNode {
-  const tokens = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
-  return tokens.map((tok, i) => {
-    if (tok.startsWith("**") && tok.endsWith("**")) {
-      return <strong key={i}>{tok.slice(2, -2)}</strong>;
-    }
-    if (tok.startsWith("`") && tok.endsWith("`")) {
-      return (
-        <code key={i} className="inline-code">
-          {tok.slice(1, -1)}
-        </code>
-      );
-    }
-    return <React.Fragment key={i}>{tok}</React.Fragment>;
-  });
+function normalizeMarkdown(raw: string): string {
+  const segments = raw.split(/(```[\s\S]*?```)/g);
+  return segments
+    .map((seg, idx) => {
+      if (idx % 2 === 1) return seg;
+      return seg.replace(/\*\*([^\n*]+?)\s+\*\*/g, "**$1**");
+    })
+    .join("");
 }
 
-function renderFormattedText(text: string): React.ReactNode {
-  return text.split("\n").map((line, lineIdx) => {
-    const trimmed = line.trim();
-    if (trimmed === "") {
-      return <div key={lineIdx} className="md-blank" />;
-    }
-    if (trimmed.startsWith("### ")) {
-      return (
-        <div key={lineIdx} className="md-h3">
-          {renderInlineTokens(trimmed.slice(4))}
-        </div>
-      );
-    }
-    if (trimmed.startsWith("## ") || trimmed.startsWith("# ")) {
-      const body = trimmed.startsWith("## ") ? trimmed.slice(3) : trimmed.slice(2);
-      return (
-        <div key={lineIdx} className="md-h2">
-          {renderInlineTokens(body)}
-        </div>
-      );
-    }
-    if (trimmed.startsWith("- ") || trimmed.startsWith("* ")) {
-      return (
-        <div key={lineIdx} className="md-bullet">
-          <span className="md-bullet-dot">•</span>
-          <span>{renderInlineTokens(trimmed.slice(2))}</span>
-        </div>
-      );
-    }
-    return (
-      <div key={lineIdx} className="md-line">
-        {renderInlineTokens(line)}
-      </div>
-    );
-  });
-}
+const MarkdownContent = React.memo(function MarkdownContent({
+  content,
+}: {
+  content: string;
+}) {
+  return (
+    <div className="sp-md">
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm]}
+        components={{
+          a: ({ ...props }) => (
+            <a {...props} target="_blank" rel="noreferrer" />
+          ),
+          table: ({ children }) => (
+            <div className="sp-md-table-wrap">
+              <table>{children}</table>
+            </div>
+          ),
+        }}
+      >
+        {normalizeMarkdown(content)}
+      </ReactMarkdown>
+    </div>
+  );
+});
 
 function SearchIcon() {
   return (
@@ -691,26 +675,39 @@ export default function App() {
       <div className="sp-transcript">
         {loadingTurns ? (
           <div className="sp-empty">Loading transcript…</div>
-        ) : turns.length === 0 ? (
-          <div className="sp-turn">
-            <div className="sp-turn-text">{sess.snippet}</div>
-          </div>
-        ) : (
-          turns.map((t) => {
-            const isMatch =
-              t.turn_index >= sess.matched_turn_start &&
-              t.turn_index <= sess.matched_turn_end;
-            return (
-              <div key={t.turn_index} className={`sp-turn ${isMatch ? "matched" : ""}`}>
-                <div className="sp-turn-label">
-                  {t.role === "user" ? "You" : "Assistant"}
-                  <span className="sp-turn-num">#{t.turn_index}</span>
+        ) : (() => {
+            const visibleTurns = turns.filter((t) => t.text.trim().length > 0);
+            if (visibleTurns.length === 0) {
+              return (
+                <div className="sp-turn">
+                  <MarkdownContent content={sess.snippet} />
                 </div>
-                <div className="sp-turn-text">{t.text}</div>
-              </div>
-            );
-          })
-        )}
+              );
+            }
+            return visibleTurns.map((t) => {
+              const isMatch =
+                t.turn_index >= sess.matched_turn_start &&
+                t.turn_index <= sess.matched_turn_end;
+              return (
+                <div
+                  key={t.turn_index}
+                  className={`sp-turn ${t.role === "user" ? "role-user" : "role-assistant"} ${isMatch ? "matched" : ""}`}
+                >
+                  <div className="sp-turn-label">
+                    <span className={`sp-role-pill ${t.role === "user" ? "user" : "assistant"}`}>
+                      {t.role === "user" ? "You" : "Assistant"}
+                    </span>
+                    <span className="sp-turn-num">#{t.turn_index}</span>
+                  </div>
+                  {t.role === "user" ? (
+                    <div className="sp-turn-text">{t.text}</div>
+                  ) : (
+                    <MarkdownContent content={t.text} />
+                  )}
+                </div>
+              );
+            });
+          })()}
       </div>
     </>
   );
@@ -935,7 +932,9 @@ export default function App() {
                   )}
                   {aiError && <div className="sp-ai-error">{aiError}</div>}
                   {aiResp && (
-                    <div className="sp-ai-answer">{renderFormattedText(aiResp.answer)}</div>
+                    <div className="sp-ai-answer">
+                      <MarkdownContent content={aiResp.answer} />
+                    </div>
                   )}
                 </div>
               </div>
