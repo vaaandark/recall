@@ -135,24 +135,55 @@ function providerLabel(id: string): string {
   }
 }
 
+function renderInlineTokens(text: string): React.ReactNode {
+  const tokens = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
+  return tokens.map((tok, i) => {
+    if (tok.startsWith("**") && tok.endsWith("**")) {
+      return <strong key={i}>{tok.slice(2, -2)}</strong>;
+    }
+    if (tok.startsWith("`") && tok.endsWith("`")) {
+      return (
+        <code key={i} className="inline-code">
+          {tok.slice(1, -1)}
+        </code>
+      );
+    }
+    return <React.Fragment key={i}>{tok}</React.Fragment>;
+  });
+}
+
 function renderFormattedText(text: string): React.ReactNode {
   return text.split("\n").map((line, lineIdx) => {
-    const tokens = line.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
+    const trimmed = line.trim();
+    if (trimmed === "") {
+      return <div key={lineIdx} className="md-blank" />;
+    }
+    if (trimmed.startsWith("### ")) {
+      return (
+        <div key={lineIdx} className="md-h3">
+          {renderInlineTokens(trimmed.slice(4))}
+        </div>
+      );
+    }
+    if (trimmed.startsWith("## ") || trimmed.startsWith("# ")) {
+      const body = trimmed.startsWith("## ") ? trimmed.slice(3) : trimmed.slice(2);
+      return (
+        <div key={lineIdx} className="md-h2">
+          {renderInlineTokens(body)}
+        </div>
+      );
+    }
+    if (trimmed.startsWith("- ") || trimmed.startsWith("* ")) {
+      return (
+        <div key={lineIdx} className="md-bullet">
+          <span className="md-bullet-dot">•</span>
+          <span>{renderInlineTokens(trimmed.slice(2))}</span>
+        </div>
+      );
+    }
     return (
-      <div key={lineIdx} className={line.trim() === "" ? "md-blank" : "md-line"}>
-        {tokens.map((tok, i) => {
-          if (tok.startsWith("**") && tok.endsWith("**")) {
-            return <strong key={i}>{tok.slice(2, -2)}</strong>;
-          }
-          if (tok.startsWith("`") && tok.endsWith("`")) {
-            return (
-              <code key={i} className="inline-code">
-                {tok.slice(1, -1)}
-              </code>
-            );
-          }
-          return <React.Fragment key={i}>{tok}</React.Fragment>;
-        })}
+      <div key={lineIdx} className="md-line">
+        {renderInlineTokens(line)}
       </div>
     );
   });
@@ -234,8 +265,11 @@ export default function App() {
 
   const [aiLoading, setAiLoading] = useState(false);
   const [aiTrace, setAiTrace] = useState<string[]>([]);
+  const [aiTraceExpanded, setAiTraceExpanded] = useState(false);
   const [aiResp, setAiResp] = useState<AskResponse | null>(null);
   const [aiError, setAiError] = useState<string | null>(null);
+  const [aiSelectedIdx, setAiSelectedIdx] = useState(0);
+  const [lastAskedQuery, setLastAskedQuery] = useState("");
 
   const [toast, setToast] = useState<string | null>(null);
   const [showSettings, setShowSettings] = useState(false);
@@ -343,24 +377,56 @@ export default function App() {
 
   const selectedHit = hits[selectedIdx];
   selectedUidRef.current = selectedHit?.session.uid ?? null;
+
+  const aiCitations = aiResp?.citations ?? [];
+  const selectedAiCitation =
+    mode === "ai" && aiSelectedIdx > 0 ? aiCitations[aiSelectedIdx - 1] ?? null : null;
+
+  const activeSession =
+    mode === "search" && selectedHit
+      ? {
+          uid: selectedHit.session.uid,
+          provider_id: selectedHit.session.provider_id,
+          client_surface: selectedHit.session.client_surface,
+          is_archived: selectedHit.session.is_archived,
+          title: selectedHit.session.title,
+          workspace_path: selectedHit.session.workspace_path,
+          matched_turn_start: selectedHit.matched_turn_start,
+          matched_turn_end: selectedHit.matched_turn_end,
+          snippet: selectedHit.snippet,
+        }
+      : selectedAiCitation
+        ? {
+            uid: selectedAiCitation.uid,
+            provider_id: selectedAiCitation.provider_id,
+            client_surface: selectedAiCitation.client_surface,
+            is_archived: selectedAiCitation.is_archived,
+            title: selectedAiCitation.title,
+            workspace_path: selectedAiCitation.workspace_path,
+            matched_turn_start: selectedAiCitation.turn_start,
+            matched_turn_end: selectedAiCitation.turn_end,
+            snippet: selectedAiCitation.snippet,
+          }
+        : null;
+
   useEffect(() => {
-    if (!selectedHit || mode !== "search") return;
+    if (!activeSession) return;
     setShowActionMenu(false);
     setLoadingTurns(true);
     invoke<Turn[]>("get_session_turns", {
-      uid: selectedHit.session.uid,
-      startTurn: Math.max(1, selectedHit.matched_turn_start - 2),
+      uid: activeSession.uid,
+      startTurn: Math.max(1, activeSession.matched_turn_start - 2),
     })
       .then(setTurns)
       .catch(() => setTurns([]))
       .finally(() => setLoadingTurns(false));
 
     invoke<SessionAction[]>("get_session_actions", {
-      uid: selectedHit.session.uid,
+      uid: activeSession.uid,
     })
       .then(setActions)
       .catch(() => setActions([]));
-  }, [selectedHit?.session.uid, mode]);
+  }, [activeSession?.uid, activeSession?.matched_turn_start]);
 
   useEffect(() => {
     let active = true;
@@ -409,10 +475,13 @@ export default function App() {
   const runAiAsk = async () => {
     const q = query.startsWith("?") ? query.slice(1).trim() : query.trim();
     if (!q) return;
+    setLastAskedQuery(q);
     setAiLoading(true);
     setAiError(null);
     setAiResp(null);
     setAiTrace([]);
+    setAiTraceExpanded(true);
+    setAiSelectedIdx(0);
     try {
       const res = await invoke<AskResponse>("ask_ai", {
         opts: {
@@ -424,6 +493,8 @@ export default function App() {
         },
       });
       setAiResp(res);
+      setAiTraceExpanded(false);
+      setAiSelectedIdx(0);
     } catch (err) {
       setAiError(String(err));
     } finally {
@@ -520,7 +591,7 @@ export default function App() {
       openSettings();
       return;
     }
-    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k" && selectedHit) {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k" && activeSession) {
       e.preventDefault();
       setShowActionMenu((v) => !v);
       return;
@@ -532,13 +603,30 @@ export default function App() {
       } else if (e.key === "ArrowUp") {
         e.preventDefault();
         setSelectedIdx((i) => Math.max(0, i - 1));
-      } else if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && selectedHit) {
+      } else if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && activeSession) {
         e.preventDefault();
-        runSessionAction(selectedHit.session.uid);
+        runSessionAction(activeSession.uid);
       }
-    } else if (mode === "ai" && e.key === "Enter" && !e.shiftKey) {
-      e.preventDefault();
-      runAiAsk();
+    } else if (mode === "ai") {
+      const maxAiIdx = aiCitations.length;
+      if (e.key === "ArrowDown" && (aiResp || aiLoading)) {
+        e.preventDefault();
+        setAiSelectedIdx((i) => Math.min(maxAiIdx, i + 1));
+      } else if (e.key === "ArrowUp" && (aiResp || aiLoading)) {
+        e.preventDefault();
+        setAiSelectedIdx((i) => Math.max(0, i - 1));
+      } else if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && activeSession) {
+        e.preventDefault();
+        runSessionAction(activeSession.uid);
+      } else if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        const cleanQ = query.startsWith("?") ? query.slice(1).trim() : query.trim();
+        if (activeSession && cleanQ === lastAskedQuery) {
+          runSessionAction(activeSession.uid);
+        } else {
+          runAiAsk();
+        }
+      }
     }
   };
 
@@ -550,6 +638,82 @@ export default function App() {
   };
 
   const primaryAction = actions[0];
+
+  const renderSessionInspector = (sess: NonNullable<typeof activeSession>) => (
+    <>
+      <div className="sp-inspector-head">
+        <div className="sp-inspector-meta">
+          <div className="sp-inspector-kicker">
+            <span className={`sp-dot dot-${sess.provider_id}`} />
+            <span>{providerLabel(sess.provider_id)}</span>
+            <span>·</span>
+            <span>{sess.client_surface.toUpperCase()}</span>
+            {sess.is_archived && <span className="sp-archived-tag">Archived</span>}
+          </div>
+          <div className="sp-inspector-title">{sess.title}</div>
+          <div className="sp-inspector-path">{sess.workspace_path || sess.uid}</div>
+        </div>
+
+        <div className="sp-action-wrap">
+          <button
+            className="sp-open-btn"
+            onClick={() => runSessionAction(sess.uid)}
+            title={primaryAction?.description}
+          >
+            {primaryAction ? primaryAction.label : "Open"}
+          </button>
+          {actions.length > 1 && (
+            <button
+              className="sp-more-btn"
+              onClick={() => setShowActionMenu((v) => !v)}
+              title="More actions (⌘K)"
+            >
+              ⋯
+            </button>
+          )}
+          {showActionMenu && (
+            <div className="sp-popover">
+              {actions.map((a) => (
+                <button
+                  key={a.id}
+                  className="sp-popover-item"
+                  onClick={() => runSessionAction(sess.uid, a.id)}
+                >
+                  <div className="sp-popover-title">{a.label}</div>
+                  <div className="sp-popover-desc">{a.description}</div>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div className="sp-transcript">
+        {loadingTurns ? (
+          <div className="sp-empty">Loading transcript…</div>
+        ) : turns.length === 0 ? (
+          <div className="sp-turn">
+            <div className="sp-turn-text">{sess.snippet}</div>
+          </div>
+        ) : (
+          turns.map((t) => {
+            const isMatch =
+              t.turn_index >= sess.matched_turn_start &&
+              t.turn_index <= sess.matched_turn_end;
+            return (
+              <div key={t.turn_index} className={`sp-turn ${isMatch ? "matched" : ""}`}>
+                <div className="sp-turn-label">
+                  {t.role === "user" ? "You" : "Assistant"}
+                  <span className="sp-turn-num">#{t.turn_index}</span>
+                </div>
+                <div className="sp-turn-text">{t.text}</div>
+              </div>
+            );
+          })
+        )}
+      </div>
+    </>
+  );
 
   return (
     <div className="spotlight" onKeyDown={handleKeyDown}>
@@ -671,146 +835,125 @@ export default function App() {
 
           {/* Right Spotlight Inspector / Preview */}
           <div className="sp-inspector">
-            {selectedHit ? (
-              <>
-                <div className="sp-inspector-head">
-                  <div className="sp-inspector-meta">
-                    <div className="sp-inspector-kicker">
-                      <span className={`sp-dot dot-${selectedHit.session.provider_id}`} />
-                      <span>{providerLabel(selectedHit.session.provider_id)}</span>
-                      <span>·</span>
-                      <span>{selectedHit.session.client_surface.toUpperCase()}</span>
-                      {selectedHit.session.is_archived && (
-                        <span className="sp-archived-tag">Archived</span>
-                      )}
-                    </div>
-                    <div className="sp-inspector-title">{selectedHit.session.title}</div>
-                    <div className="sp-inspector-path">
-                      {selectedHit.session.workspace_path || selectedHit.session.uid}
-                    </div>
-                  </div>
-
-                  <div className="sp-action-wrap">
-                    <button
-                      className="sp-open-btn"
-                      onClick={() => runSessionAction(selectedHit.session.uid)}
-                      title={primaryAction?.description}
-                    >
-                      {primaryAction ? primaryAction.label : "Open"}
-                    </button>
-                    {actions.length > 1 && (
-                      <button
-                        className="sp-more-btn"
-                        onClick={() => setShowActionMenu((v) => !v)}
-                        title="More actions (⌘K)"
-                      >
-                        ⋯
-                      </button>
-                    )}
-                    {showActionMenu && (
-                      <div className="sp-popover">
-                        {actions.map((a) => (
-                          <button
-                            key={a.id}
-                            className="sp-popover-item"
-                            onClick={() => runSessionAction(selectedHit.session.uid, a.id)}
-                          >
-                            <div className="sp-popover-title">{a.label}</div>
-                            <div className="sp-popover-desc">{a.description}</div>
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                <div className="sp-transcript">
-                  {loadingTurns ? (
-                    <div className="sp-empty">Loading transcript…</div>
-                  ) : turns.length === 0 ? (
-                    <div className="sp-turn">
-                      <div className="sp-turn-text">{selectedHit.snippet}</div>
-                    </div>
-                  ) : (
-                    turns.map((t) => {
-                      const isMatch =
-                        t.turn_index >= selectedHit.matched_turn_start &&
-                        t.turn_index <= selectedHit.matched_turn_end;
-                      return (
-                        <div
-                          key={t.turn_index}
-                          className={`sp-turn ${isMatch ? "matched" : ""}`}
-                        >
-                          <div className="sp-turn-label">
-                            {t.role === "user" ? "You" : "Assistant"}
-                            <span className="sp-turn-num">#{t.turn_index}</span>
-                          </div>
-                          <div className="sp-turn-text">{t.text}</div>
-                        </div>
-                      );
-                    })
-                  )}
-                </div>
-              </>
+            {activeSession ? (
+              renderSessionInspector(activeSession)
             ) : (
               <div className="sp-empty">Select a session to preview</div>
             )}
           </div>
         </div>
-      ) : (
-        <div className="sp-ai-view">
-          {aiTrace.length > 0 && (
-            <div className="sp-ai-steps">
-              {aiTrace.map((line, i) => (
-                <div key={i} className="sp-ai-step">
-                  <span className="sp-ai-bullet" />
-                  <span>{line}</span>
-                </div>
-              ))}
-            </div>
-          )}
-          {aiError && <div className="sp-ai-error">{aiError}</div>}
-          {aiResp ? (
-            <div className="sp-ai-content">
-              <div className="sp-ai-answer">{renderFormattedText(aiResp.answer)}</div>
-              {aiResp.citations.length > 0 && (
-                <div className="sp-citations">
-                  <div className="sp-section-label">
-                    Sources ({aiResp.citations.length}) · {aiResp.model}
-                  </div>
-                  {aiResp.citations.map((c) => (
-                    <button
-                      key={c.uid}
-                      className="sp-citation-row"
-                      onClick={() => runSessionAction(c.uid)}
-                      title="Click to jump into this session"
-                    >
-                      <span className={`sp-dot dot-${c.provider_id}`} />
-                      <span className="sp-citation-title">{c.title}</span>
-                      <span className="sp-citation-meta">
-                        {providerLabel(c.provider_id)}
-                        {c.is_archived ? " · Archived" : ""}
-                        {` · #${c.turn_start}`}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          ) : (
-            !aiLoading && (
-              <div className="sp-empty sp-ai-placeholder">
-                <div className="sp-ai-placeholder-title">Ask Recall AI</div>
-                <div>
-                  Search across Cursor, Codex, Antigravity, and OpenCode — including archived
-                  sessions.
-                </div>
-                <div className="sp-ai-example">
-                  “What caused the Redis connection pool timeout in my archived sessions?”
+      ) : aiLoading || aiResp || aiError ? (
+        <div className="sp-body">
+          {/* Left Spotlight AI Candidates Sidebar */}
+          <div className="sp-sidebar">
+            <div className="sp-section-label">AI Summary</div>
+            <div
+              className={`sp-row ${aiSelectedIdx === 0 ? "selected" : ""}`}
+              onClick={() => setAiSelectedIdx(0)}
+            >
+              <span className="sp-row-sparkle">✦</span>
+              <div className="sp-row-main">
+                <div className="sp-row-title">AI Answer</div>
+                <div className="sp-row-sub">
+                  {aiLoading
+                    ? "Searching sessions…"
+                    : aiResp
+                      ? `${aiResp.model} · ${aiResp.steps_taken} steps`
+                      : "Search error"}
                 </div>
               </div>
-            )
-          )}
+            </div>
+
+            <div className="sp-section-label sp-section-gap">
+              Matched Sessions ({aiCitations.length})
+            </div>
+            {aiLoading && aiCitations.length === 0 ? (
+              <div className="sp-sidebar-hint">Finding matching sessions…</div>
+            ) : aiCitations.length === 0 ? (
+              <div className="sp-sidebar-hint">No matching sessions</div>
+            ) : (
+              aiCitations.map((c, idx) => {
+                const rowIdx = idx + 1;
+                const isSelected = aiSelectedIdx === rowIdx;
+                return (
+                  <div
+                    key={c.uid}
+                    className={`sp-row ${isSelected ? "selected" : ""}`}
+                    onClick={() => setAiSelectedIdx(rowIdx)}
+                    onDoubleClick={() => runSessionAction(c.uid)}
+                    title="Click to preview · Double-click or ⌘↵ to open"
+                  >
+                    <span className={`sp-dot dot-${c.provider_id}`} />
+                    <div className="sp-row-main">
+                      <div className="sp-row-title">{c.title}</div>
+                      <div className="sp-row-sub">
+                        {providerLabel(c.provider_id)}
+                        {" · "}
+                        {c.client_surface.toUpperCase()}
+                        {c.is_archived ? " · Archived" : ""}
+                        {c.workspace_path ? ` · ${shortWorkspace(c.workspace_path)}` : ""}
+                      </div>
+                    </div>
+                    <span className="sp-row-time">#{c.turn_start}</span>
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          {/* Right Spotlight Inspector: AI Answer OR Selected Candidate Session */}
+          <div className="sp-inspector">
+            {activeSession ? (
+              renderSessionInspector(activeSession)
+            ) : (
+              <div className="sp-ai-inspector">
+                <div className="sp-ai-summary-head">
+                  <div className="sp-ai-summary-title">
+                    <span className="sp-ai-sparkle-inline">✦</span>
+                    <span>{aiLoading ? "Searching across sessions…" : "AI Summary"}</span>
+                  </div>
+                  {aiTrace.length > 0 && (
+                    <button
+                      className="sp-trace-toggle"
+                      onClick={() => setAiTraceExpanded((v) => !v)}
+                    >
+                      {aiTrace.length} steps {aiTraceExpanded ? "▾" : "▸"}
+                    </button>
+                  )}
+                </div>
+
+                <div className="sp-ai-scroll">
+                  {aiTraceExpanded && aiTrace.length > 0 && (
+                    <div className="sp-ai-steps">
+                      {aiTrace.map((line, i) => (
+                        <div key={i} className="sp-ai-step">
+                          <span className="sp-ai-bullet" />
+                          <span>{line}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {aiError && <div className="sp-ai-error">{aiError}</div>}
+                  {aiResp && (
+                    <div className="sp-ai-answer">{renderFormattedText(aiResp.answer)}</div>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      ) : (
+        <div className="sp-ai-view">
+          <div className="sp-empty sp-ai-placeholder">
+            <div className="sp-ai-placeholder-title">Ask Recall AI</div>
+            <div>
+              Search across Cursor, Codex, Antigravity, and OpenCode — including archived
+              sessions.
+            </div>
+            <div className="sp-ai-example">
+              “What caused the Redis connection pool timeout in my archived sessions?”
+            </div>
+          </div>
         </div>
       )}
 

@@ -179,6 +179,7 @@ Workflow:
         ];
 
         let mut candidate_map: BTreeMap<String, Citation> = BTreeMap::new();
+        let mut candidate_order: Vec<String> = Vec::new();
         let mut read_uids: Vec<String> = Vec::new();
 
         on_event(AskEvent::Status {
@@ -251,7 +252,12 @@ Workflow:
                     strip_leaked_tool_markup(&raw_answer)
                 };
 
-                let citations = select_relevant_citations(&answer, &read_uids, &candidate_map);
+                let citations = select_relevant_citations(
+                    &answer,
+                    &read_uids,
+                    &candidate_order,
+                    &candidate_map,
+                );
                 let response = AskResponse {
                     answer,
                     citations,
@@ -301,7 +307,13 @@ Workflow:
                             name: "search_sessions".to_string(),
                             summary,
                         });
-                        self.exec_search_sessions(db_path, opts, &args, &mut candidate_map)?
+                        self.exec_search_sessions(
+                            db_path,
+                            opts,
+                            &args,
+                            &mut candidate_map,
+                            &mut candidate_order,
+                        )?
                     }
                     "read_session_turns" => {
                         let uid = args.get("uid").and_then(|v| v.as_str()).unwrap_or("");
@@ -386,6 +398,7 @@ Workflow:
         user_opts: &AskOptions,
         args: &Value,
         cited_map: &mut BTreeMap<String, Citation>,
+        candidate_order: &mut Vec<String>,
     ) -> Result<String> {
         let db = IndexDb::open(db_path)?;
         let queries: Vec<String> = args
@@ -482,6 +495,10 @@ Workflow:
         for (_, hit) in ranked {
             let snippet = self.maybe_redact(&hit.snippet);
             let title = self.maybe_redact(&hit.session.title);
+
+            if !candidate_order.iter().any(|u| u == &hit.session.uid) {
+                candidate_order.push(hit.session.uid.clone());
+            }
 
             cited_map
                 .entry(hit.session.uid.clone())
@@ -646,11 +663,13 @@ fn strip_leaked_tool_markup(text: &str) -> String {
 fn select_relevant_citations(
     answer: &str,
     read_uids: &[String],
+    candidate_order: &[String],
     candidates: &BTreeMap<String, Citation>,
 ) -> Vec<Citation> {
     let mut selected = Vec::new();
     let mut seen = std::collections::HashSet::new();
 
+    // 1. Sessions explicitly read by the AI agent (highest confidence)
     for uid in read_uids {
         if let Some(c) = candidates.get(uid) {
             if seen.insert(c.uid.clone()) {
@@ -659,8 +678,12 @@ fn select_relevant_citations(
         }
     }
 
+    // 2. Sessions explicitly referenced by title or UID in the final answer
     let answer_lower = answer.to_ascii_lowercase();
-    for c in candidates.values() {
+    for uid in candidate_order {
+        let Some(c) = candidates.get(uid) else {
+            continue;
+        };
         if seen.contains(&c.uid) {
             continue;
         }
@@ -674,10 +697,19 @@ fn select_relevant_citations(
         }
     }
 
-    if selected.is_empty() {
-        selected.extend(candidates.values().take(5).cloned());
+    // 3. Remaining top-ranked candidate sessions discovered during search
+    for uid in candidate_order {
+        if selected.len() >= 10 {
+            break;
+        }
+        if let Some(c) = candidates.get(uid) {
+            if seen.insert(c.uid.clone()) {
+                selected.push(c.clone());
+            }
+        }
     }
-    selected.truncate(8);
+
+    selected.truncate(10);
     selected
 }
 
@@ -715,7 +747,7 @@ mod tests {
         let mut candidates = BTreeMap::new();
         candidates.insert(
             "codex:1".to_string(),
-            sample_citation("codex:1", "Unrelated session"),
+            sample_citation("codex:1", "Additional Ranked Match"),
         );
         candidates.insert(
             "codex:2".to_string(),
@@ -727,10 +759,15 @@ mod tests {
         );
 
         let read_uids = vec!["cursor:3".to_string()];
+        let order = vec![
+            "codex:1".to_string(),
+            "codex:2".to_string(),
+            "cursor:3".to_string(),
+        ];
         let answer = "We solved it in [codex · Fix Redis Pool Timeout · Turn #2].";
-        let selected = select_relevant_citations(answer, &read_uids, &candidates);
+        let selected = select_relevant_citations(answer, &read_uids, &order, &candidates);
 
         let uids: Vec<&str> = selected.iter().map(|c| c.uid.as_str()).collect();
-        assert_eq!(uids, vec!["cursor:3", "codex:2"]);
+        assert_eq!(uids, vec!["cursor:3", "codex:2", "codex:1"]);
     }
 }
